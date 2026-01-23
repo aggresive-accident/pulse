@@ -117,6 +117,60 @@ def get_commit_messages(focus_project: str = None) -> list:
     return messages
 
 
+def get_commit_authors(focus_project: str = None) -> list:
+    """get commit author information from git history"""
+    authors = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        if focus_project and project_dir.name != focus_project:
+            continue
+
+        if not (project_dir / ".git").exists():
+            continue
+
+        try:
+            # get author name, email, and co-authors
+            result = subprocess.run(
+                ["git", "log", "--format=%an|%ae|%b", "-100"],
+                cwd=project_dir, capture_output=True, text=True, timeout=10
+            )
+
+            for line in result.stdout.split('\n'):
+                if '|' in line:
+                    parts = line.split('|', 2)
+                    if len(parts) >= 2:
+                        name = parts[0].strip()
+                        email = parts[1].strip()
+                        body = parts[2] if len(parts) > 2 else ""
+
+                        # main author
+                        authors.append({
+                            "name": name,
+                            "email": email,
+                            "project": project_dir.name,
+                            "type": "author",
+                        })
+
+                        # co-authors from body
+                        if "Co-Authored-By:" in body:
+                            import re
+                            coauthors = re.findall(r'Co-Authored-By:\s*([^<]+)\s*<([^>]+)>', body, re.IGNORECASE)
+                            for ca_name, ca_email in coauthors:
+                                authors.append({
+                                    "name": ca_name.strip(),
+                                    "email": ca_email.strip(),
+                                    "project": project_dir.name,
+                                    "type": "co-author",
+                                })
+        except:
+            pass
+
+    return authors
+
+
 def print_words(top_n: int = 20, focus: str = None):
     """analyze word frequency in commit messages"""
     import re
@@ -671,6 +725,75 @@ def print_insight(focus: str = None):
     print(f"    - average message length: {avg_len:.0f} characters")
 
 
+def print_contributors(focus: str = None):
+    """analyze commit contributors"""
+    authors = get_commit_authors(focus)
+
+    print("=" * 60)
+    print(" CONTRIBUTORS")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    if focus:
+        print(f" focused on: {focus}")
+    print("=" * 60)
+    print()
+
+    if not authors:
+        print("  no commits found")
+        return
+
+    # count by name
+    author_counts = defaultdict(lambda: {"commits": 0, "projects": set(), "types": set()})
+
+    for a in authors:
+        key = a["name"]
+        author_counts[key]["commits"] += 1
+        author_counts[key]["projects"].add(a["project"])
+        author_counts[key]["types"].add(a["type"])
+        author_counts[key]["email"] = a["email"]
+
+    # sort by commit count
+    sorted_authors = sorted(author_counts.items(), key=lambda x: -x[1]["commits"])
+
+    total_commits = sum(a["commits"] for a in author_counts.values())
+
+    print(f"  total contributions: {total_commits}")
+    print(f"  unique contributors: {len(author_counts)}")
+    print()
+
+    print("  CONTRIBUTORS:")
+    for name, info in sorted_authors[:10]:
+        pct = (info["commits"] / total_commits) * 100
+        type_str = ", ".join(info["types"])
+        proj_count = len(info["projects"])
+        bar = "█" * int(pct / 5)
+        print(f"    {name[:20]:<20} {info['commits']:>4} ({pct:>5.1f}%) {bar}")
+        print(f"      {info['email'][:40]}")
+        print(f"      {proj_count} projects, {type_str}")
+        print()
+
+    if len(sorted_authors) > 10:
+        print(f"    ... and {len(sorted_authors) - 10} more")
+        print()
+
+    # by project
+    print("  BY PROJECT:")
+    project_authors = defaultdict(set)
+    for a in authors:
+        project_authors[a["project"]].add(a["name"])
+
+    for proj, names in sorted(project_authors.items()):
+        print(f"    {proj}: {len(names)} contributor(s)")
+
+    print()
+
+    # collaboration check
+    co_author_count = sum(1 for a in authors if a["type"] == "co-author")
+    if co_author_count > 0:
+        collab_pct = (co_author_count / len(authors)) * 100
+        print(f"  COLLABORATION:")
+        print(f"    {co_author_count} co-authored contributions ({collab_pct:.1f}%)")
+
+
 def main():
     # parse --focus flag first
     focus = None
@@ -705,6 +828,7 @@ def main():
         print("  rhythm.py --words       # commit message word analysis")
         print("  rhythm.py --words N     # show top N words")
         print("  rhythm.py --insight     # commit message insights")
+        print("  rhythm.py --contributors # analyze commit authors")
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
         print()
@@ -741,6 +865,9 @@ def main():
 
     elif cmd == "--insight":
         print_insight(focus)
+
+    elif cmd == "--contributors":
+        print_contributors(focus)
 
     elif cmd == "--json":
         mtimes = get_file_mtimes(focus)
