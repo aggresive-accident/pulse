@@ -240,10 +240,19 @@ def run_all_checks() -> list:
     ]
 
 
-def print_health():
-    """print health report"""
-    results = run_all_checks()
+def output_csv(results: list):
+    """output results as CSV"""
+    print("category,check,status,value")
+    for category in results:
+        cat_name = category["name"]
+        for check in category["checks"]:
+            # escape commas in values
+            value = str(check["value"]).replace(",", ";")
+            print(f"{cat_name},{check['check']},{check['status']},{value}")
 
+
+def output_text(results: list):
+    """output results as formatted text (default)"""
     print("=" * 60)
     print(" HEALTH CHECK")
     print(f" {datetime.now().isoformat(timespec='seconds')}")
@@ -263,13 +272,13 @@ def print_health():
             value = check["value"]
 
             if status == "ok":
-                icon = "✓"
+                icon = "+"
                 total_ok += 1
             elif status == "warn":
                 icon = "!"
                 total_warn += 1
             else:
-                icon = "✗"
+                icon = "x"
                 total_fail += 1
 
             print(f"  {icon} {name:20} {value}")
@@ -288,16 +297,41 @@ def print_health():
         status_emoji = "~"
         status_text = "MOSTLY HEALTHY"
     else:
-        status_emoji = "✓"
+        status_emoji = "+"
         status_text = "ALL HEALTHY"
 
     print(f" {status_emoji} {status_text} ({health_pct:.0f}% ok)")
     print(f"   {total_ok} ok, {total_warn} warnings, {total_fail} failures")
 
 
+def print_health(fmt: str = "text"):
+    """print health report in specified format"""
+    results = run_all_checks()
+
+    if fmt == "csv":
+        output_csv(results)
+    elif fmt == "json":
+        output = {
+            "timestamp": datetime.now().isoformat(),
+            "results": results,
+        }
+        print(json.dumps(output, indent=2))
+    else:  # text
+        output_text(results)
+
+
 def main():
+    # check for --format flag
+    fmt = "text"
+    if "--format" in sys.argv:
+        idx = sys.argv.index("--format")
+        if idx + 1 < len(sys.argv):
+            fmt = sys.argv[idx + 1]
+            sys.argv.pop(idx + 1)
+        sys.argv.remove("--format")
+
     if len(sys.argv) < 2:
-        print_health()
+        print_health(fmt)
         return
 
     cmd = sys.argv[1]
@@ -307,8 +341,9 @@ def main():
         print()
         print("usage:")
         print("  health.py          # full health check")
+        print("  health.py --format text|csv|json # specify output format")
         print("  health.py --verbose # detailed output")
-        print("  health.py --json   # JSON output")
+        print("  health.py --json   # JSON output (shortcut)")
         print("  health.py --export [file] # export to JSON file")
         print("  health.py --quick  # quick summary")
         print("  health.py --summary # one-line status")
