@@ -6,6 +6,7 @@ pulse - check the heartbeat of this environment
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -377,14 +378,257 @@ def collect_all_data() -> dict:
     return data
 
 
+def pulse_merge() -> None:
+    """Show merged, compact view of all project stats."""
+    print("=" * 60)
+    print(" MERGED PROJECT OVERVIEW")
+    print("=" * 60)
+    print()
+
+    # load chain status
+    chain_state = {}
+    chain_file = Path.home() / ".infinite-chain" / "state.json"
+    if chain_file.exists():
+        try:
+            chain_state = json.loads(chain_file.read_text())
+        except:
+            pass
+
+    iteration = chain_state.get("iteration", 0)
+    streak = chain_state.get("streak", {}).get("iterations", 0)
+    ideas = len(chain_state.get("ideas", []))
+
+    print(f"CHAIN: iteration {iteration}, streak {streak}, {ideas} ideas")
+    print()
+
+    # code stats
+    stats = get_code_stats()
+    total_lines = sum(s["lines"] for s in stats.values())
+    total_files = sum(s["files"] for s in stats.values())
+
+    print(f"CODE: {len(stats)} projects, {total_files} files, {total_lines} lines")
+    print()
+
+    # per-project one-liner
+    print("PROJECTS:")
+    for name in sorted(stats.keys()):
+        s = stats[name]
+        bar_width = min(30, s["lines"] // 100)
+        bar = "█" * bar_width
+        print(f"  {name:16} {bar:30} {s['files']:2} files, {s['lines']:4} lines")
+    print()
+
+    # git summary
+    print("GIT:")
+    for project_path in sorted(Path.home().glob("workspace/*")):
+        if project_path.is_dir() and not project_path.name.startswith("."):
+            git_dir = project_path / ".git"
+            if git_dir.exists():
+                result = subprocess.run(
+                    ["git", "log", "--oneline", "-1"],
+                    cwd=project_path,
+                    capture_output=True,
+                    text=True
+                )
+                if result.returncode == 0:
+                    commit = result.stdout.strip()[:50]
+                    print(f"  {project_path.name:16} {commit}")
+    print()
+
+    # completed tasks summary
+    completed = chain_state.get("completed", [])
+    recent = completed[-3:] if completed else []
+    if recent:
+        print(f"RECENT ({len(completed)} total):")
+        for task in recent:
+            desc = task.get("task", "")[:50]
+            print(f"  [{task.get('iteration', '?')}] {desc}")
+    print()
+
+    print("-" * 60)
+    print(f"SUMMARY: {len(stats)} projects | {total_files} files | {total_lines} lines | iteration {iteration}")
+
+
+def pulse_narrative() -> None:
+    """Tell a story about the environment."""
+    import random
+
+    data = collect_all_data()
+
+    # extract key stats
+    chain = data.get("chain", {})
+    iteration = chain.get("iteration", 0)
+    streak = chain.get("streak", 0)
+    ideas = chain.get("ideas_count", 0)
+    completed = chain.get("completed_count", 0)
+
+    code = data.get("code", {})
+    total_lines = sum(s.get("lines", 0) for s in code.values())
+    total_files = sum(s.get("files", 0) for s in code.values())
+    projects = list(code.keys())
+
+    # build narrative
+    print()
+    print("~" * 50)
+    print(" A STORY OF THIS ENVIRONMENT")
+    print("~" * 50)
+    print()
+
+    # opening
+    openings = [
+        f"The workspace hums with {len(projects)} projects.",
+        f"In this digital garden, {len(projects)} projects grow.",
+        f"Here exists a constellation of {len(projects)} projects.",
+    ]
+    print(random.choice(openings))
+    print()
+
+    # the chain
+    if streak > 0:
+        if streak > 20:
+            chain_story = f"The infinite chain has been running strong, now at iteration {iteration}. A streak of {streak} consecutive iterations speaks to persistence."
+        elif streak > 10:
+            chain_story = f"The chain continues at iteration {iteration}. {streak} iterations without stopping - the rhythm holds."
+        else:
+            chain_story = f"At iteration {iteration}, the chain moves forward. The current streak stands at {streak}."
+        print(chain_story)
+        print()
+
+    # the code
+    if total_lines > 5000:
+        code_story = f"Across all projects, {total_lines:,} lines of code exist in {total_files} files. A substantial codebase has grown here."
+    elif total_lines > 1000:
+        code_story = f"{total_lines:,} lines of code spread across {total_files} files. The projects take shape."
+    else:
+        code_story = f"With {total_lines} lines in {total_files} files, the projects are still young."
+    print(code_story)
+    print()
+
+    # completed work
+    if completed > 30:
+        work_story = f"{completed} tasks have been completed. Each one a small step, together a journey."
+    elif completed > 10:
+        work_story = f"So far, {completed} tasks have been done. Progress accumulates."
+    elif completed > 0:
+        work_story = f"{completed} tasks completed. The work begins."
+    else:
+        work_story = "No tasks yet recorded. The slate is clean."
+    print(work_story)
+    print()
+
+    # the future
+    if ideas > 5:
+        future = f"Looking ahead, {ideas} ideas wait in the queue. The future is full of possibility."
+    elif ideas > 0:
+        future = f"{ideas} ideas remain to be explored. The path forward is visible."
+    else:
+        future = "The idea queue is empty. What comes next is yet to be imagined."
+    print(future)
+    print()
+
+    # closing
+    closings = [
+        "And so the system breathes, between inputs and outputs, between silence and signal.",
+        "The pulse continues. The environment is alive.",
+        "This is the state of things, in this moment, in this place.",
+    ]
+    print(random.choice(closings))
+    print()
+    print("~" * 50)
+
+
+def pulse_watch(interval: int = 5) -> None:
+    """Continuously monitor the environment."""
+    iteration = 0
+
+    try:
+        while True:
+            iteration += 1
+
+            # clear screen
+            print("\033[2J\033[H", end="")
+
+            print(f"pulse --watch (iteration {iteration}, every {interval}s)")
+            print(f"time: {datetime.now().strftime('%H:%M:%S')}")
+            print("press Ctrl+C to stop")
+            print("=" * 50)
+
+            # collect data
+            data = collect_all_data()
+
+            # chain status
+            chain = data.get("chain", {})
+            print(f"\n[CHAIN]")
+            print(f"  iteration: {chain.get('iteration', '?')}")
+            print(f"  streak: {chain.get('streak', '?')}")
+            print(f"  last run: {chain.get('last_run', 'unknown')[:19] if chain.get('last_run') else 'unknown'}")
+
+            # code stats
+            code = data.get("code", {})
+            print(f"\n[CODE]")
+            print(f"  {code.get('projects', 0)} projects, {code.get('files', 0)} files, {code.get('lines', 0):,} lines")
+
+            # git status summary
+            dirty = 0
+            clean = 0
+            for project in WORKSPACE.iterdir():
+                if project.is_dir() and not project.name.startswith("."):
+                    if (project / ".git").exists():
+                        status = check_git_status(project)
+                        if status.get("status") == "dirty":
+                            dirty += 1
+                        elif status.get("status") == "clean":
+                            clean += 1
+
+            print(f"\n[GIT]")
+            print(f"  {clean} clean, {dirty} dirty")
+
+            # recent activity
+            completed = data.get("chain", {}).get("completed", [])
+            if completed:
+                print(f"\n[RECENT]")
+                for task in completed[-3:]:
+                    task_text = task.get("task", "")[:50]
+                    print(f"  - {task_text}")
+
+            print("\n" + "=" * 50)
+
+            time.sleep(interval)
+
+    except KeyboardInterrupt:
+        print("\n\npulse --watch stopped")
+
+
 def main() -> None:
     """Run all pulse checks."""
     flags = sys.argv[1:]
+
+    # Watch mode
+    if "--watch" in flags:
+        interval = 5
+        for i, flag in enumerate(flags):
+            if flag == "--watch" and i + 1 < len(flags):
+                try:
+                    interval = int(flags[i + 1])
+                except ValueError:
+                    pass
+        pulse_watch(interval)
+        return
 
     # JSON output mode
     if "--json" in flags:
         data = collect_all_data()
         print(json.dumps(data, indent=2))
+        return
+
+    # Merged view mode
+    if "--merge" in flags:
+        pulse_merge()
+        return
+
+    # Narrative mode
+    if "--narrative" in flags:
+        pulse_narrative()
         return
 
     print("pulse - checking environment heartbeat")

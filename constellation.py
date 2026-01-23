@@ -220,6 +220,142 @@ def run_cross_check():
     print()
 
 
+def show_git_overview():
+    """show git status across all projects"""
+    print("=== git overview ===")
+    print()
+
+    project_names = list(PROJECTS.keys())
+    commits_by_day = {}
+    total_commits = 0
+
+    for project_name in project_names:
+        project_path = WORKSPACE / project_name
+        if not project_path.exists():
+            continue
+
+        git_dir = project_path / ".git"
+        if not git_dir.exists():
+            print(f"  {project_name}: not a git repo")
+            continue
+
+        # get recent commits
+        try:
+            result = subprocess.run(
+                ["git", "log", "--oneline", "-5"],
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                commits = result.stdout.strip().split("\n")
+                commits = [c for c in commits if c]
+                print(f"  [{project_name}] {len(commits)} recent commits")
+                for commit in commits[:3]:
+                    print(f"    {commit[:60]}")
+                total_commits += len(commits)
+
+            # get commit dates for timeline
+            result = subprocess.run(
+                ["git", "log", "--format=%ad", "--date=short", "-20"],
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                for date in result.stdout.strip().split("\n"):
+                    if date:
+                        commits_by_day[date] = commits_by_day.get(date, 0) + 1
+
+        except Exception as e:
+            print(f"  {project_name}: error - {e}")
+
+        print()
+
+    print("-" * 40)
+    print(f"total recent commits shown: {total_commits}")
+
+    # show commit timeline
+    if commits_by_day:
+        print()
+        print("commit activity by day:")
+        for date in sorted(commits_by_day.keys())[-7:]:
+            count = commits_by_day[date]
+            bar = "█" * min(count, 20)
+            print(f"  {date}: {bar} ({count})")
+
+
+def show_git_connections():
+    """show connections between projects via git history"""
+    print("=== git connections ===")
+    print()
+
+    project_names = list(PROJECTS.keys())
+    commit_messages = {}
+
+    # collect commit messages from all projects
+    for project_name in project_names:
+        project_path = WORKSPACE / project_name
+        if not project_path.exists():
+            continue
+
+        git_dir = project_path / ".git"
+        if not git_dir.exists():
+            continue
+
+        try:
+            result = subprocess.run(
+                ["git", "log", "--format=%s", "-50"],
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                messages = result.stdout.strip().split("\n")
+                commit_messages[project_name] = messages
+        except:
+            pass
+
+    # look for cross-references in commit messages
+    connections = []
+    for project, messages in commit_messages.items():
+        for msg in messages:
+            msg_lower = msg.lower()
+            for other_project in project_names:
+                if other_project != project and other_project in msg_lower:
+                    connections.append({
+                        "from": project,
+                        "to": other_project,
+                        "commit": msg[:50]
+                    })
+
+    if connections:
+        print("cross-references found in commits:")
+        for conn in connections[:10]:
+            print(f"  {conn['from']} -> {conn['to']}")
+            print(f"    \"{conn['commit']}\"")
+            print()
+    else:
+        print("  (no direct cross-references found in recent commits)")
+        print()
+
+    # show common commit patterns
+    print("common commit patterns:")
+    patterns = {}
+    for project, messages in commit_messages.items():
+        for msg in messages:
+            # extract first word
+            first_word = msg.split()[0].lower() if msg.split() else ""
+            if first_word in ["add", "fix", "update", "create", "remove", "refactor", "initial"]:
+                patterns[first_word] = patterns.get(first_word, 0) + 1
+
+    for pattern, count in sorted(patterns.items(), key=lambda x: -x[1])[:5]:
+        print(f"  {pattern}: {count} commits")
+
+
 def main():
     if len(sys.argv) < 2:
         print("constellation - the network of projects")
@@ -241,6 +377,10 @@ def main():
         suggest_integrations()
     elif cmd == "--check":
         run_cross_check()
+    elif cmd == "--git":
+        show_git_overview()
+    elif cmd == "--git-connections":
+        show_git_connections()
     elif cmd == "--all":
         show_graph()
         print("-" * 40)
@@ -254,6 +394,9 @@ def main():
         find_actual_references()
         print("-" * 40)
         print()
+        show_git_overview()
+        print("-" * 40)
+        print()
         suggest_integrations()
     else:
         print("constellation - maps project connections")
@@ -263,6 +406,8 @@ def main():
         print("  constellation.py --projects  # list all projects")
         print("  constellation.py --connections # show thematic links")
         print("  constellation.py --references # find code cross-refs")
+        print("  constellation.py --git       # git overview")
+        print("  constellation.py --git-connections # commit cross-refs")
         print("  constellation.py --suggest   # integration ideas")
         print("  constellation.py --check     # verify all projects")
         print("  constellation.py --all       # everything")
