@@ -195,6 +195,39 @@ def pulse_commits() -> None:
             print(f"  {project_path.name}: (no commits)")
 
 
+def pulse_code() -> None:
+    """Show code statistics per project."""
+    section("CODE STATS")
+
+    total_lines = 0
+    total_files = 0
+
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir():
+            continue
+        if project_path.name.startswith("."):
+            continue
+
+        # count python files and lines
+        py_files = list(project_path.glob("**/*.py"))
+        py_files = [f for f in py_files if ".git" not in str(f)]
+
+        lines = 0
+        for py_file in py_files:
+            try:
+                lines += len(py_file.read_text().split("\n"))
+            except:
+                pass
+
+        if py_files:
+            print(f"  {project_path.name}: {lines} lines in {len(py_files)} files")
+            total_lines += lines
+            total_files += len(py_files)
+
+    print()
+    print(f"  total: {total_lines} lines in {total_files} files")
+
+
 def pulse_repos() -> None:
     """Show GitHub repos."""
     section("GITHUB REPOS")
@@ -229,6 +262,9 @@ def main() -> None:
 
     if show_all or "--commits" in flags:
         pulse_commits()
+
+    if show_all or "--code" in flags:
+        pulse_code()
 
     if show_all or "--repos" in flags:
         pulse_repos()
