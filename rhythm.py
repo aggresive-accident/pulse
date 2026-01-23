@@ -161,8 +161,108 @@ def print_rhythm():
         print()
 
 
+def print_histogram(bucket_type: str = "hour"):
+    """print histogram of activity distribution"""
+    print("=" * 60)
+    print(f" ACTIVITY HISTOGRAM (by {bucket_type})")
+    print("=" * 60)
+    print()
+
+    mtimes = get_file_mtimes()
+    commits = get_commit_times()
+
+    all_times = [m["time"] for m in mtimes] + [c["time"] for c in commits]
+
+    if not all_times:
+        print("no activity data found")
+        return
+
+    # bucket by type
+    if bucket_type == "hour":
+        buckets = {h: 0 for h in range(24)}
+        for dt in all_times:
+            buckets[dt.hour] += 1
+        labels = [f"{h:02d}:00" for h in range(24)]
+        values = [buckets[h] for h in range(24)]
+
+    elif bucket_type == "minute":
+        # 10-minute buckets
+        buckets = {m: 0 for m in range(0, 60, 10)}
+        for dt in all_times:
+            bucket = (dt.minute // 10) * 10
+            buckets[bucket] += 1
+        labels = [f":{m:02d}" for m in range(0, 60, 10)]
+        values = [buckets[m] for m in range(0, 60, 10)]
+
+    elif bucket_type == "day":
+        # day of week
+        day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        buckets = {d: 0 for d in range(7)}
+        for dt in all_times:
+            buckets[dt.weekday()] += 1
+        labels = day_names
+        values = [buckets[d] for d in range(7)]
+
+    else:
+        print(f"unknown bucket type: {bucket_type}")
+        return
+
+    # find max for scaling
+    max_val = max(values) if values else 1
+
+    # print histogram
+    print(f"  total events: {len(all_times)}")
+    print(f"  peak: {max_val}")
+    print()
+
+    # vertical histogram style
+    max_height = 15
+    for level in range(max_height, 0, -1):
+        line = "  "
+        threshold = (level / max_height) * max_val
+        for v in values:
+            if v >= threshold:
+                line += " ▓ "
+            else:
+                line += "   "
+        if level == max_height:
+            line += f"  {max_val}"
+        print(line)
+
+    # axis
+    print("  " + "───" * len(values))
+
+    # labels
+    if len(labels[0]) <= 3:
+        print("  " + "".join(f" {l} " for l in labels))
+    else:
+        # two-row labels for longer labels
+        row1 = "  "
+        row2 = "  "
+        for i, l in enumerate(labels):
+            if i % 2 == 0:
+                row1 += f" {l:>2} "
+                row2 += "    "
+            else:
+                row1 += "    "
+                row2 += f" {l:>2} "
+        print(row1.rstrip())
+        print(row2.rstrip())
+
+    print()
+
+    # summary stats
+    total = sum(values)
+    if total > 0:
+        print("  distribution:")
+        for i, (label, val) in enumerate(zip(labels, values)):
+            if val > 0:
+                pct = (val / total) * 100
+                bar = "█" * int(pct / 5)
+                print(f"    {label}: {bar:<20} {val} ({pct:.1f}%)")
+
+
 def print_intensity():
-    """print activity intensity over time"""
     print("=" * 60)
     print(" ACTIVITY INTENSITY")
     print("=" * 60)
@@ -227,10 +327,20 @@ def main():
         print("rhythm - find patterns in commit/edit times")
         print()
         print("usage:")
-        print("  rhythm.py           # rhythm analysis")
-        print("  rhythm.py --intensity # activity intensity")
-        print("  rhythm.py --json    # JSON output")
+        print("  rhythm.py               # rhythm analysis")
+        print("  rhythm.py --histogram   # hourly histogram")
+        print("  rhythm.py --histogram hour   # by hour")
+        print("  rhythm.py --histogram minute # by 10-min bucket")
+        print("  rhythm.py --histogram day    # by day of week")
+        print("  rhythm.py --intensity   # activity intensity")
+        print("  rhythm.py --json        # JSON output")
         return
+
+    elif cmd == "--histogram":
+        bucket_type = "hour"
+        if len(sys.argv) > 2:
+            bucket_type = sys.argv[2]
+        print_histogram(bucket_type)
 
     elif cmd == "--intensity":
         print_intensity()
