@@ -241,6 +241,80 @@ def print_ascii_tree():
         print()
 
 
+def print_graph_visual():
+    """print ASCII network graph showing connections"""
+    graph = build_dependency_graph()
+
+    print("=" * 60)
+    print(" DEPENDENCY GRAPH")
+    print(" arrows show import direction (from -> to)")
+    print("=" * 60)
+    print()
+
+    # collect all cross-project dependencies
+    cross_deps = []
+    for node, info in graph["nodes"].items():
+        from_proj = node.split("/")[0]
+        from_file = node.split("/")[1].replace(".py", "")
+
+        for dep in info.get("workspace", []):
+            to_proj = dep.split("/")[0]
+            to_file = dep.split("/")[1].replace(".py", "") if "/" in dep else dep
+
+            if from_proj != to_proj:
+                cross_deps.append({
+                    "from": f"{from_proj}/{from_file}",
+                    "to": dep,
+                    "from_proj": from_proj,
+                    "to_proj": to_proj,
+                })
+
+    if not cross_deps:
+        print("  no cross-project dependencies found")
+        print("  projects are isolated")
+        return
+
+    # group by source project
+    by_source = {}
+    for dep in cross_deps:
+        src = dep["from_proj"]
+        if src not in by_source:
+            by_source[src] = []
+        by_source[src].append(dep)
+
+    # print connections
+    print("CROSS-PROJECT CONNECTIONS:")
+    print()
+
+    for src_proj in sorted(by_source.keys()):
+        deps = by_source[src_proj]
+        targets = {}
+        for d in deps:
+            tgt = d["to_proj"]
+            if tgt not in targets:
+                targets[tgt] = 0
+            targets[tgt] += 1
+
+        # draw source box
+        print(f"  ┌─{'─' * len(src_proj)}─┐")
+        print(f"  │ {src_proj} │")
+        print(f"  └─{'─' * len(src_proj)}─┘")
+
+        # draw arrows to targets
+        for tgt, count in sorted(targets.items()):
+            arrow = "──" + "─" * min(count, 10) + "► "
+            print(f"       {arrow}{tgt} ({count})")
+        print()
+
+    # summary
+    unique_edges = set((d["from"], d["to"]) for d in cross_deps)
+    unique_projects = set(d["from_proj"] for d in cross_deps) | set(d["to_proj"] for d in cross_deps)
+
+    print("-" * 60)
+    print(f"  {len(unique_edges)} unique cross-project imports")
+    print(f"  {len(unique_projects)} projects connected")
+
+
 def main():
     if len(sys.argv) < 2:
         print_dependency_tree()
@@ -256,6 +330,7 @@ def main():
         print("  depend.py --reverse # reverse dependencies")
         print("  depend.py --stats   # import statistics")
         print("  depend.py --ascii   # ASCII tree")
+        print("  depend.py --graph   # ASCII network graph")
         print("  depend.py --json    # JSON output")
         return
 
@@ -267,6 +342,9 @@ def main():
 
     elif cmd == "--ascii":
         print_ascii_tree()
+
+    elif cmd == "--graph":
+        print_graph_visual()
 
     elif cmd == "--json":
         graph = build_dependency_graph()
