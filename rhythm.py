@@ -537,6 +537,118 @@ def print_intensity():
     print("  " + "─" * 40)
 
 
+def print_insight():
+    """analyze commit messages for patterns and insights"""
+    messages = get_commit_messages()
+
+    print("=" * 60)
+    print(" COMMIT MESSAGE INSIGHTS")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    if not messages:
+        print("  no commits found")
+        return
+
+    # action verb analysis
+    action_verbs = {
+        "add": 0, "create": 0, "implement": 0, "build": 0,
+        "fix": 0, "repair": 0, "resolve": 0, "patch": 0,
+        "update": 0, "change": 0, "modify": 0, "adjust": 0,
+        "remove": 0, "delete": 0, "clean": 0, "drop": 0,
+        "refactor": 0, "restructure": 0, "reorganize": 0,
+        "improve": 0, "enhance": 0, "optimize": 0,
+        "move": 0, "rename": 0, "migrate": 0,
+        "test": 0, "verify": 0, "check": 0,
+        "document": 0, "describe": 0, "explain": 0,
+    }
+
+    # categorize by theme
+    themes = {
+        "creation": ["add", "create", "implement", "build", "new"],
+        "fixing": ["fix", "repair", "resolve", "patch", "bug"],
+        "updating": ["update", "change", "modify", "adjust"],
+        "removal": ["remove", "delete", "clean", "drop"],
+        "refactoring": ["refactor", "restructure", "reorganize"],
+        "improvement": ["improve", "enhance", "optimize"],
+    }
+
+    theme_counts = {t: 0 for t in themes}
+
+    # project focus
+    project_counts = defaultdict(int)
+
+    # extract patterns
+    for m in messages:
+        msg_lower = m["message"].lower()
+        project_counts[m["project"]] += 1
+
+        # count action verbs
+        for verb in action_verbs:
+            if msg_lower.startswith(verb) or f" {verb}" in msg_lower:
+                action_verbs[verb] += 1
+
+        # categorize by theme
+        for theme, keywords in themes.items():
+            for kw in keywords:
+                if kw in msg_lower:
+                    theme_counts[theme] += 1
+                    break
+
+    print(f"  analyzed: {len(messages)} commit messages")
+    print()
+
+    # theme breakdown
+    print("  COMMIT THEMES:")
+    total_themed = sum(theme_counts.values())
+    for theme, count in sorted(theme_counts.items(), key=lambda x: -x[1]):
+        if count > 0:
+            pct = (count / total_themed) * 100 if total_themed > 0 else 0
+            bar_len = int(pct / 5)
+            bar = "█" * bar_len
+            print(f"    {theme:<15} {count:>3} ({pct:>4.1f}%) {bar}")
+    print()
+
+    # top action verbs
+    print("  TOP ACTION VERBS:")
+    sorted_verbs = sorted(action_verbs.items(), key=lambda x: -x[1])[:10]
+    for verb, count in sorted_verbs:
+        if count > 0:
+            print(f"    {verb:<12} {count:>3}")
+    print()
+
+    # project focus
+    print("  PROJECT FOCUS:")
+    sorted_projects = sorted(project_counts.items(), key=lambda x: -x[1])
+    for proj, count in sorted_projects[:5]:
+        pct = (count / len(messages)) * 100
+        print(f"    {proj:<15} {count:>3} ({pct:.1f}%)")
+    print()
+
+    # extract common patterns
+    print("  PATTERNS DETECTED:")
+
+    # check for feature additions
+    feature_count = sum(1 for m in messages if "add" in m["message"].lower() and "--" in m["message"])
+    if feature_count > 0:
+        print(f"    - {feature_count} flag/feature additions (add --flag)")
+
+    # check for file creations
+    create_count = sum(1 for m in messages if "create" in m["message"].lower() and ".py" in m["message"])
+    if create_count > 0:
+        print(f"    - {create_count} new file creations")
+
+    # check for co-authored commits
+    coauth_count = sum(1 for m in messages if "co-authored" in m["message"].lower())
+    if coauth_count > 0:
+        print(f"    - {coauth_count} co-authored commits")
+
+    # average message length
+    avg_len = sum(len(m["message"]) for m in messages) / len(messages)
+    print(f"    - average message length: {avg_len:.0f} characters")
+
+
 def main():
     if len(sys.argv) < 2:
         print_rhythm()
@@ -557,6 +669,7 @@ def main():
         print("  rhythm.py --timeline N  # timeline for N days")
         print("  rhythm.py --words       # commit message word analysis")
         print("  rhythm.py --words N     # show top N words")
+        print("  rhythm.py --insight     # commit message insights")
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
         return
@@ -587,6 +700,9 @@ def main():
             except:
                 pass
         print_timeline(days)
+
+    elif cmd == "--insight":
+        print_insight()
 
     elif cmd == "--json":
         mtimes = get_file_mtimes()
