@@ -309,6 +309,7 @@ def main():
         print("  health.py          # full health check")
         print("  health.py --verbose # detailed output")
         print("  health.py --json   # JSON output")
+        print("  health.py --export [file] # export to JSON file")
         print("  health.py --quick  # quick summary")
         print("  health.py --summary # one-line status")
         return
@@ -358,6 +359,38 @@ def main():
             print(f"~ {ok} ok, {warn} warn")
         else:
             print(f"✓ {ok} ok - all healthy")
+
+    elif cmd == "--export":
+        # export health report to file
+        results = run_all_checks()
+
+        ok = sum(1 for cat in results for c in cat["checks"] if c["status"] == "ok")
+        warn = sum(1 for cat in results for c in cat["checks"] if c["status"] == "warn")
+        fail = sum(1 for cat in results for c in cat["checks"] if c["status"] == "fail")
+
+        output = {
+            "timestamp": datetime.now().isoformat(),
+            "summary": {
+                "ok": ok,
+                "warnings": warn,
+                "failures": fail,
+                "status": "healthy" if fail == 0 and warn == 0 else "degraded" if fail == 0 else "unhealthy",
+            },
+            "results": results,
+        }
+
+        # determine output file
+        if len(sys.argv) > 2:
+            out_path = Path(sys.argv[2])
+        else:
+            out_dir = HOME / "outputs"
+            out_dir.mkdir(exist_ok=True)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            out_path = out_dir / f"health_{ts}.json"
+
+        out_path.write_text(json.dumps(output, indent=2))
+        print(f"exported to: {out_path}")
+        print(f"status: {output['summary']['status']} ({ok} ok, {warn} warn, {fail} fail)")
 
     elif cmd == "--summary":
         # one-line summary with key stats
