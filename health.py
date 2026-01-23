@@ -347,6 +347,7 @@ def main():
         print("  health.py --export [file] # export to JSON file")
         print("  health.py --quick  # quick summary")
         print("  health.py --summary # one-line status")
+        print("  health.py --oneline # minimal one-line (ok/warn/fail)")
         return
 
     elif cmd == "--verbose":
@@ -472,6 +473,20 @@ def main():
             status = "OK"
 
         print(f"{status}: {repos} repos | {files} files | iteration {chain_iter} | {ideas} ideas")
+
+    elif cmd == "--oneline":
+        # minimal single-line status
+        results = run_all_checks()
+        ok = sum(1 for cat in results for c in cat["checks"] if c["status"] == "ok")
+        warn = sum(1 for cat in results for c in cat["checks"] if c["status"] == "warn")
+        fail = sum(1 for cat in results for c in cat["checks"] if c["status"] == "fail")
+
+        if fail > 0:
+            print(f"FAIL({ok}/{warn}/{fail})")
+        elif warn > 0:
+            print(f"WARN({ok}/{warn}/{fail})")
+        else:
+            print(f"OK({ok}/{warn}/{fail})")
 
     else:
         print(f"unknown command: {cmd}")
