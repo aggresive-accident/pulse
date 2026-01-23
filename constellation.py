@@ -769,6 +769,36 @@ def show_timeline(days: int = 7, limit: int = 30):
             print(f"    {color}■{reset} {proj}")
 
 
+def show_summary():
+    """show compact one-screen summary of the constellation"""
+    status = get_live_status()
+
+    # totals
+    total_projects = sum(1 for s in status.values() if s["exists"])
+    total_files = sum(s["files"] for s in status.values())
+    total_lines = sum(s["lines"] for s in status.values())
+    dirty = [name for name, s in status.items() if s["dirty"]]
+
+    # activity
+    activities = {name: get_project_activity(name) for name in PROJECTS}
+    commits_today = sum(a["day_commits"] if "day_commits" in a else 0
+                       for a in activities.values())
+    commits_week = sum(a["commits_7d"] for a in activities.values())
+
+    # find most active
+    ranked = sorted(activities.items(), key=lambda x: -x[1]["score"])
+    most_active = ranked[0][0] if ranked else "none"
+
+    print("CONSTELLATION SUMMARY")
+    print(f"  {total_projects} projects | {total_files} files | {total_lines} lines")
+    print(f"  commits: {commits_today} today, {commits_week} this week")
+    print(f"  most active: {most_active}")
+    if dirty:
+        print(f"  uncommitted: {', '.join(dirty)}")
+    else:
+        print("  all repos clean")
+
+
 def show_heatmap():
     """show activity heatmap across projects"""
     print("=" * 60)
@@ -1024,6 +1054,8 @@ def main():
         captured_args = [n]
     elif cmd == "--heatmap":
         captured_func = show_heatmap
+    elif cmd == "--summary":
+        captured_func = show_summary
     elif cmd == "--timeline":
         days = 7
         limit = 30
@@ -1060,6 +1092,7 @@ def main():
         print("  constellation.py --top       # top 5 most active projects")
         print("  constellation.py --top <n>   # top N most active projects")
         print("  constellation.py --heatmap   # activity heatmap")
+        print("  constellation.py --summary   # compact overview")
         print("  constellation.py --timeline  # chronological commit view")
         print("  constellation.py --timeline <days> [limit] # custom range")
         print("  constellation.py --output [file] # save output to file (combine with above)")
