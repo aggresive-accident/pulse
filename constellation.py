@@ -892,35 +892,82 @@ def show_heatmap():
     print(f"    {heat_chars[0]} = cold/inactive")
 
 
+def capture_output(func, *args, **kwargs) -> str:
+    """capture stdout from a function call"""
+    import io
+    from contextlib import redirect_stdout
+
+    f = io.StringIO()
+    with redirect_stdout(f):
+        func(*args, **kwargs)
+    return f.getvalue()
+
+
+def save_output(content: str, output_path: Path = None) -> Path:
+    """save content to file"""
+    if output_path is None:
+        output_dir = HOME / "outputs"
+        output_dir.mkdir(exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = output_dir / f"constellation_{timestamp}.txt"
+
+    output_path.write_text(content)
+    return output_path
+
+
 def main():
+    # check for --output flag
+    output_path = None
+    if "--output" in sys.argv:
+        idx = sys.argv.index("--output")
+        if idx + 1 < len(sys.argv) and not sys.argv[idx + 1].startswith("--"):
+            output_path = Path(sys.argv[idx + 1])
+            sys.argv.pop(idx + 1)
+        else:
+            # default output path
+            output_dir = HOME / "outputs"
+            output_dir.mkdir(exist_ok=True)
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = output_dir / f"constellation_{timestamp}.txt"
+        sys.argv.remove("--output")
+
     if len(sys.argv) < 2:
-        print("constellation - the network of projects")
-        print()
-        show_graph()
+        if output_path:
+            content = capture_output(show_graph)
+            result = save_output(content, output_path)
+            print(f"saved to: {result}")
+        else:
+            print("constellation - the network of projects")
+            print()
+            show_graph()
         return
 
     cmd = sys.argv[1]
 
+    # commands that can be captured to output
+    captured_func = None
+    captured_args = []
+
     if cmd == "--projects":
-        show_projects()
+        captured_func = show_projects
     elif cmd == "--connections":
-        show_connections()
+        captured_func = show_connections
     elif cmd == "--references":
-        find_actual_references()
+        captured_func = find_actual_references
     elif cmd == "--graph":
-        show_graph()
+        captured_func = show_graph
     elif cmd == "--suggest":
-        suggest_integrations()
+        captured_func = suggest_integrations
     elif cmd == "--check":
-        run_cross_check()
+        captured_func = run_cross_check
     elif cmd == "--git":
-        show_git_overview()
+        captured_func = show_git_overview
     elif cmd == "--git-connections":
-        show_git_connections()
+        captured_func = show_git_connections
     elif cmd == "--dot":
-        print(generate_dot())
+        captured_func = lambda: print(generate_dot())
     elif cmd == "--mermaid":
-        print(generate_mermaid())
+        captured_func = lambda: print(generate_mermaid())
     elif cmd == "--export":
         if len(sys.argv) < 3:
             print("need format: dot or mermaid")
@@ -973,9 +1020,10 @@ def main():
                 n = int(sys.argv[2])
             except:
                 pass
-        show_top_projects(n)
+        captured_func = show_top_projects
+        captured_args = [n]
     elif cmd == "--heatmap":
-        show_heatmap()
+        captured_func = show_heatmap
     elif cmd == "--timeline":
         days = 7
         limit = 30
@@ -989,7 +1037,8 @@ def main():
                 limit = int(sys.argv[3])
             except:
                 pass
-        show_timeline(days, limit)
+        captured_func = show_timeline
+        captured_args = [days, limit]
     else:
         print("constellation - maps project connections")
         print()
@@ -1013,7 +1062,21 @@ def main():
         print("  constellation.py --heatmap   # activity heatmap")
         print("  constellation.py --timeline  # chronological commit view")
         print("  constellation.py --timeline <days> [limit] # custom range")
+        print("  constellation.py --output [file] # save output to file (combine with above)")
         print("  constellation.py --all       # everything")
+        return
+
+    # execute captured function with output handling
+    if captured_func:
+        if output_path:
+            content = capture_output(captured_func, *captured_args)
+            # strip ANSI codes for file output
+            import re
+            content = re.sub(r'\033\[[0-9;]*m', '', content)
+            result = save_output(content, output_path)
+            print(f"saved to: {result}")
+        else:
+            captured_func(*captured_args)
 
 
 if __name__ == "__main__":
