@@ -451,19 +451,28 @@ def print_by_age(sort_order: str = "newest", limit: int = 20):
     print(f"  showing {min(limit, len(file_list))} of {len(file_list)} files")
 
 
-def print_stats():
+def print_stats(compact: bool = False):
     """print index statistics"""
     index = load_index()
+
+    files = len(index.get('files', {}))
+    functions = len(index.get('functions', {}))
+    classes = len(index.get('classes', {}))
+    imports = len(index.get('imports', {}))
+
+    if compact:
+        print(f"index: {files} files | {functions} funcs | {classes} classes | {imports} imports")
+        return
 
     print("=" * 60)
     print(" INDEX STATISTICS")
     print("=" * 60)
     print()
 
-    print(f"  files indexed: {len(index.get('files', {}))}")
-    print(f"  functions: {len(index.get('functions', {}))}")
-    print(f"  classes: {len(index.get('classes', {}))}")
-    print(f"  imports: {len(index.get('imports', {}))}")
+    print(f"  files indexed: {files}")
+    print(f"  functions: {functions}")
+    print(f"  classes: {classes}")
+    print(f"  imports: {imports}")
     print()
 
     # most common function names
@@ -642,6 +651,11 @@ def main():
     if output_json and sys.argv.index("--json") != 1:
         sys.argv.remove("--json")
 
+    # check for --compact flag
+    compact_mode = "--compact" in sys.argv
+    if compact_mode:
+        sys.argv.remove("--compact")
+
     if len(sys.argv) < 2:
         if output_json:
             index = load_index()
@@ -653,6 +667,8 @@ def main():
                 "imports": len(index.get("imports", {})),
             }
             print(json.dumps(stats, indent=2))
+        elif compact_mode:
+            print_stats(compact=True)
         else:
             print_stats()
             print()
@@ -681,6 +697,8 @@ def main():
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
         print("  index.py --stats --json  # stats as JSON")
+        print("  index.py --compact       # compact one-line stats")
+        print("  index.py --stats --compact # same as above")
         print("  index.py --json          # full index as JSON")
         print()
         print("--json can be combined with search/fuzzy/stats for machine output")
@@ -741,7 +759,7 @@ def main():
         print_changes(hours, show_all)
 
     elif cmd == "--stats":
-        print_stats()
+        print_stats(compact=compact_mode)
 
     elif cmd == "--json":
         index = load_index()
