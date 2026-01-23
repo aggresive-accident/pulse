@@ -807,6 +807,82 @@ def print_contributors(focus: str = None):
         print(f"    {co_author_count} co-authored contributions ({collab_pct:.1f}%)")
 
 
+def print_summary(focus: str = None):
+    """print quick project overview summary"""
+    print("=" * 50)
+    print(" RHYTHM SUMMARY")
+    if focus:
+        print(f" project: {focus}")
+    print("=" * 50)
+    print()
+
+    # get data
+    mtimes = get_file_mtimes(focus)
+    commits = get_commit_times(focus)
+
+    # files summary
+    if mtimes:
+        file_analysis = analyze_rhythm(mtimes)
+        print(f"FILES: {len(mtimes)} python files")
+        if file_analysis.get("peak_hour"):
+            print(f"  peak hour: {file_analysis['peak_hour']}:00")
+    else:
+        print("FILES: none found")
+    print()
+
+    # commits summary
+    if commits:
+        commit_analysis = analyze_rhythm(commits)
+        print(f"COMMITS: {len(commits)} total")
+        if commit_analysis.get("peak_hour"):
+            print(f"  peak hour: {commit_analysis['peak_hour']}:00")
+        if commit_analysis.get("peak_day"):
+            days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            day_name = days[commit_analysis['peak_day']]
+            print(f"  peak day: {day_name}")
+
+        # recent activity - handle timezone-aware vs naive datetimes
+        now = datetime.now()
+        recent_24h = 0
+        recent_7d = 0
+        for c in commits:
+            commit_time = c["time"]
+            # make both naive for comparison
+            if hasattr(commit_time, 'tzinfo') and commit_time.tzinfo is not None:
+                commit_time = commit_time.replace(tzinfo=None)
+            age = (now - commit_time).total_seconds()
+            if age < 86400:
+                recent_24h += 1
+            if age < 604800:
+                recent_7d += 1
+        print(f"  last 24h: {recent_24h} commits")
+        print(f"  last 7d: {recent_7d} commits")
+    else:
+        print("COMMITS: none found")
+    print()
+
+    # projects overview
+    projects = get_project_names()
+    if not focus:
+        print(f"PROJECTS: {len(projects)} total")
+
+        # count commits per project
+        project_commits = {}
+        all_commits = get_commit_times()
+        for c in all_commits:
+            proj = c.get("project", "unknown")
+            project_commits[proj] = project_commits.get(proj, 0) + 1
+
+        # top 5 by commits
+        sorted_projects = sorted(project_commits.items(), key=lambda x: -x[1])
+        print("  most active:")
+        for proj, count in sorted_projects[:5]:
+            print(f"    {proj}: {count} commits")
+
+    print()
+    print("-" * 50)
+
+
 def main():
     # parse --focus and --random flags first
     focus = None
@@ -856,6 +932,7 @@ def main():
         print("  rhythm.py --insight     # commit message insights")
         print("  rhythm.py --contributors # analyze commit authors")
         print("  rhythm.py --intensity   # activity intensity")
+        print("  rhythm.py --summary     # quick project overview")
         print("  rhythm.py --json        # JSON output")
         print()
         print("  --focus and --random can be combined with any command:")
@@ -870,6 +947,9 @@ def main():
 
     elif cmd == "--intensity":
         print_intensity()
+
+    elif cmd == "--summary":
+        print_summary(focus)
 
     elif cmd == "--words":
         top_n = 20
