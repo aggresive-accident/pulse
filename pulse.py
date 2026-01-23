@@ -329,11 +329,65 @@ def pulse_repos() -> None:
         print("  (unable to fetch)")
 
 
+def collect_all_data() -> dict:
+    """Collect all pulse data as a dictionary for JSON output."""
+    from datetime import datetime
+
+    data = {
+        "timestamp": datetime.now().isoformat(),
+        "environment": {},
+        "chain": {},
+        "git": {},
+        "code": {},
+    }
+
+    # Environment
+    dirs = ["workspace", "notes", "scratch", "outputs", "uploads"]
+    for d in dirs:
+        path = HOME / d
+        if path.exists():
+            files = list(path.rglob("*"))
+            data["environment"][d] = len([f for f in files if f.is_file()])
+
+    # Chain status
+    state_file = HOME / ".infinite-chain" / "state.json"
+    if state_file.exists():
+        try:
+            import json as json_mod
+            state = json_mod.loads(state_file.read_text())
+            data["chain"] = {
+                "iteration": state.get("iteration", 0),
+                "streak": state.get("streak", {}).get("iterations", 0),
+                "ideas_count": len(state.get("ideas", [])),
+                "completed_count": len(state.get("completed", [])),
+            }
+        except:
+            pass
+
+    # Git status
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir() or project_path.name.startswith("."):
+            continue
+        status = check_git_status(project_path)
+        data["git"][project_path.name] = status.get("status", "unknown")
+
+    # Code stats
+    data["code"] = get_code_stats()
+
+    return data
+
+
 def main() -> None:
     """Run all pulse checks."""
-    print("pulse - checking environment heartbeat")
-
     flags = sys.argv[1:]
+
+    # JSON output mode
+    if "--json" in flags:
+        data = collect_all_data()
+        print(json.dumps(data, indent=2))
+        return
+
+    print("pulse - checking environment heartbeat")
 
     show_all = not flags or "--all" in flags
 
