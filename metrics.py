@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""
+metrics - automated code metrics collection
+
+measure everything
+track over time
+what gets measured gets managed
+"""
+
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+WORKSPACE = HOME / "workspace"
+METRICS_FILE = HOME / ".metrics-history.json"
+
+
+def collect_file_metrics(filepath: Path) -> dict:
+    """collect metrics from a single file"""
+    try:
+        content = filepath.read_text()
+        lines = content.split('\n')
+        non_blank = [l for l in lines if l.strip()]
+        comments = [l for l in lines if l.strip().startswith('#')]
+
+        # count various elements
+        functions = re.findall(r'^def \w+\(', content, re.MULTILINE)
+        classes = re.findall(r'^class \w+', content, re.MULTILINE)
+        imports = re.findall(r'^(?:import|from)\s+', content, re.MULTILINE)
+        docstrings = re.findall(r'""".*?"""', content, re.DOTALL)
+
+        # complexity indicators
+        ifs = len(re.findall(r'\bif\b', content))
+        fors = len(re.findall(r'\bfor\b', content))
+        whiles = len(re.findall(r'\bwhile\b', content))
+        trys = len(re.findall(r'\btry\b', content))
+
+        return {
+            "lines": len(lines),
+            "non_blank": len(non_blank),
+            "comments": len(comments),
+            "functions": len(functions),
+            "classes": len(classes),
+            "imports": len(imports),
+            "docstrings": len(docstrings),
+            "complexity": {
+                "if": ifs,
+                "for": fors,
+                "while": whiles,
+                "try": trys,
+            },
+        }
+    except:
+        return {"lines": 0, "error": True}
+
+
+def collect_project_metrics(project_path: Path) -> dict:
+    """collect metrics from a project"""
+    metrics = {
+        "files": 0,
+        "lines": 0,
+        "non_blank": 0,
+        "comments": 0,
+        "functions": 0,
+        "classes": 0,
+        "imports": 0,
+        "complexity": {"if": 0, "for": 0, "while": 0, "try": 0},
+    }
+
+    for py_file in project_path.glob("*.py"):
+        file_metrics = collect_file_metrics(py_file)
+        if "error" in file_metrics:
+            continue
+
+        metrics["files"] += 1
+        metrics["lines"] += file_metrics["lines"]
+        metrics["non_blank"] += file_metrics["non_blank"]
+        metrics["comments"] += file_metrics["comments"]
+        metrics["functions"] += file_metrics["functions"]
+        metrics["classes"] += file_metrics["classes"]
+        metrics["imports"] += file_metrics["imports"]
+
+        for key in metrics["complexity"]:
+            metrics["complexity"][key] += file_metrics["complexity"].get(key, 0)
+
+    # calculate ratios
+    if metrics["lines"] > 0:
+        metrics["comment_ratio"] = round(metrics["comments"] / metrics["lines"] * 100, 1)
+        metrics["complexity_score"] = sum(metrics["complexity"].values())
+    else:
+        metrics["comment_ratio"] = 0
+        metrics["complexity_score"] = 0
+
+    return metrics
+
+
+def collect_all_metrics() -> dict:
+    """collect metrics from all projects"""
+    timestamp = datetime.now().isoformat()
+
+    all_metrics = {
+        "timestamp": timestamp,
+        "projects": {},
+        "totals": {
+            "files": 0,
+            "lines": 0,
+            "functions": 0,
+            "classes": 0,
+            "complexity_score": 0,
+        },
+    }
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        project_metrics = collect_project_metrics(project_dir)
+        all_metrics["projects"][project_dir.name] = project_metrics
+
+        all_metrics["totals"]["files"] += project_metrics["files"]
+        all_metrics["totals"]["lines"] += project_metrics["lines"]
+        all_metrics["totals"]["functions"] += project_metrics["functions"]
+        all_metrics["totals"]["classes"] += project_metrics["classes"]
+        all_metrics["totals"]["complexity_score"] += project_metrics["complexity_score"]
+
+    return all_metrics
+
+
+def load_history() -> list:
+    """load metrics history"""
+    if METRICS_FILE.exists():
+        try:
+            return json.loads(METRICS_FILE.read_text())
+        except:
+            pass
+    return []
+
+
+def save_metrics(metrics: dict):
+    """save metrics to history"""
+    history = load_history()
+    history.append(metrics)
+    # keep last 100 entries
+    history = history[-100:]
+    METRICS_FILE.write_text(json.dumps(history, indent=2))
+
+
+def print_metrics():
+    """print current metrics"""
+    metrics = collect_all_metrics()
+
+    print("=" * 60)
+    print(" CODE METRICS")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    print("BY PROJECT:")
+    print(f"  {'PROJECT':<15} {'FILES':>6} {'LINES':>7} {'FUNCS':>6} {'CMPLX':>6}")
+    print("  " + "-" * 45)
+
+    for name, proj in sorted(metrics["projects"].items(), key=lambda x: -x[1]["lines"]):
+        print(f"  {name:<15} {proj['files']:>6} {proj['lines']:>7} {proj['functions']:>6} {proj['complexity_score']:>6}")
+
+    print()
+    print("TOTALS:")
+    totals = metrics["totals"]
+    print(f"  files:      {totals['files']}")
+    print(f"  lines:      {totals['lines']:,}")
+    print(f"  functions:  {totals['functions']}")
+    print(f"  classes:    {totals['classes']}")
+    print(f"  complexity: {totals['complexity_score']}")
+
+
+def print_trend():
+    """print metrics trend over time"""
+    history = load_history()
+
+    print("=" * 60)
+    print(" METRICS TREND")
+    print("=" * 60)
+    print()
+
+    if len(history) < 2:
+        print("  need at least 2 snapshots for trend")
+        print("  run: metrics.py --snapshot")
+        return
+
+    first = history[0]
+    last = history[-1]
+
+    print(f"  snapshots: {len(history)}")
+    print(f"  first: {first['timestamp'][:19]}")
+    print(f"  last: {last['timestamp'][:19]}")
+    print()
+
+    # calculate changes
+    changes = {
+        "files": last["totals"]["files"] - first["totals"]["files"],
+        "lines": last["totals"]["lines"] - first["totals"]["lines"],
+        "functions": last["totals"]["functions"] - first["totals"]["functions"],
+    }
+
+    print("  CHANGES:")
+    for key, change in changes.items():
+        sign = "+" if change >= 0 else ""
+        print(f"    {key}: {sign}{change}")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print_metrics()
+        return
+
+    cmd = sys.argv[1]
+
+    if cmd == "--help":
+        print("metrics - automated code metrics collection")
+        print()
+        print("usage:")
+        print("  metrics.py           # show current metrics")
+        print("  metrics.py --snapshot # save snapshot")
+        print("  metrics.py --trend   # show trend over time")
+        print("  metrics.py --json    # JSON output")
+        return
+
+    elif cmd == "--snapshot":
+        metrics = collect_all_metrics()
+        save_metrics(metrics)
+        print(f"snapshot saved: {metrics['totals']['lines']} lines")
+
+    elif cmd == "--trend":
+        print_trend()
+
+    elif cmd == "--json":
+        metrics = collect_all_metrics()
+        print(json.dumps(metrics, indent=2))
+
+    else:
+        print(f"unknown command: {cmd}")
+
+
+if __name__ == "__main__":
+    main()

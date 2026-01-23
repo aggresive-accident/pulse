@@ -381,6 +381,35 @@ def main():
         show_git_overview()
     elif cmd == "--git-connections":
         show_git_connections()
+    elif cmd == "--dot":
+        # output DOT format for graphviz
+        print("digraph constellation {")
+        print("  rankdir=LR;")
+        print("  node [shape=box, style=rounded];")
+        print()
+        # nodes
+        for name in PROJECTS:
+            print(f'  {name} [label="{name}"];')
+        print()
+        # edges based on shared themes
+        for name, info in PROJECTS.items():
+            for theme in info["themes"]:
+                for other_name, other_info in PROJECTS.items():
+                    if other_name != name and theme in other_info["themes"]:
+                        print(f'  {name} -> {other_name} [label="{theme}", style=dotted];')
+                        break  # only one edge per shared theme
+        print("}")
+    elif cmd == "--mermaid":
+        # output Mermaid format
+        print("graph LR")
+        for name in PROJECTS:
+            print(f"  {name}[{name}]")
+        for name, info in PROJECTS.items():
+            for theme in info["themes"]:
+                for other_name, other_info in PROJECTS.items():
+                    if other_name != name and theme in other_info["themes"]:
+                        print(f"  {name} -.{theme}.- {other_name}")
+                        break
     elif cmd == "--all":
         show_graph()
         print("-" * 40)
@@ -408,6 +437,8 @@ def main():
         print("  constellation.py --references # find code cross-refs")
         print("  constellation.py --git       # git overview")
         print("  constellation.py --git-connections # commit cross-refs")
+        print("  constellation.py --dot       # DOT format (graphviz)")
+        print("  constellation.py --mermaid   # Mermaid format")
         print("  constellation.py --suggest   # integration ideas")
         print("  constellation.py --check     # verify all projects")
         print("  constellation.py --all       # everything")

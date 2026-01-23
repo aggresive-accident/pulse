@@ -19,6 +19,48 @@ WORKSPACE = HOME / "workspace"
 # ASCII density characters (light to heavy)
 DENSITY_CHARS = " ░▒▓█"
 
+# ANSI color codes
+COLORS = {
+    "reset": "\033[0m",
+    "red": "\033[91m",
+    "green": "\033[92m",
+    "yellow": "\033[93m",
+    "blue": "\033[94m",
+    "magenta": "\033[95m",
+    "cyan": "\033[96m",
+    "white": "\033[97m",
+    "bg_red": "\033[41m",
+    "bg_green": "\033[42m",
+    "bg_yellow": "\033[43m",
+    "bg_blue": "\033[44m",
+}
+
+# heat colors (cool to hot)
+HEAT_COLORS = [
+    "\033[94m",  # blue (cold)
+    "\033[96m",  # cyan
+    "\033[92m",  # green
+    "\033[93m",  # yellow
+    "\033[91m",  # red (hot)
+]
+
+USE_COLOR = False
+
+
+def colorize(text: str, color: str) -> str:
+    """apply color to text if colors enabled"""
+    if not USE_COLOR:
+        return text
+    return f"{COLORS.get(color, '')}{text}{COLORS['reset']}"
+
+
+def heat_color(ratio: float, text: str) -> str:
+    """apply heat color based on ratio (0-1)"""
+    if not USE_COLOR:
+        return text
+    idx = min(int(ratio * len(HEAT_COLORS)), len(HEAT_COLORS) - 1)
+    return f"{HEAT_COLORS[idx]}{text}{COLORS['reset']}"
+
 
 def count_file_metrics(filepath: Path) -> dict:
     """count various metrics for a file"""
@@ -107,7 +149,11 @@ def print_gradient():
 
         bar = line_density * 5 + func_density * 3 + file_density * 2
 
-        print(f"  {project:12} {totals['lines']:5} {totals['functions']:5} {file_count:5}  [{bar}]")
+        # colorize based on intensity
+        ratio = totals["lines"] / max_lines if max_lines > 0 else 0
+        colored_bar = heat_color(ratio, bar)
+
+        print(f"  {project:12} {totals['lines']:5} {totals['functions']:5} {file_count:5}  [{colored_bar}]")
 
     print()
     print("  " + "-" * 45)
@@ -198,6 +244,13 @@ def print_heatmap():
 
 
 def main():
+    global USE_COLOR
+
+    # check for --color flag anywhere in args
+    if "--color" in sys.argv:
+        USE_COLOR = True
+        sys.argv.remove("--color")
+
     if len(sys.argv) < 2:
         print_gradient()
         return
@@ -209,6 +262,7 @@ def main():
         print()
         print("usage:")
         print("  gradient.py            # project gradient")
+        print("  gradient.py --color    # with ANSI colors")
         print("  gradient.py --files    # file-level gradient")
         print("  gradient.py --files <project>  # specific project")
         print("  gradient.py --heatmap  # heatmap view")
