@@ -391,6 +391,113 @@ def print_graph(proj1_name: str, proj2_name: str):
     print("    - only in first project")
 
 
+def print_diff(proj1_name: str, proj2_name: str, file_filter: str = None):
+    """show line-by-line diff between two projects"""
+    import difflib
+
+    proj1_path = WORKSPACE / proj1_name
+    proj2_path = WORKSPACE / proj2_name
+
+    if not proj1_path.exists():
+        print(f"project not found: {proj1_name}")
+        return
+
+    if not proj2_path.exists():
+        print(f"project not found: {proj2_name}")
+        return
+
+    print("=" * 60)
+    print(f" DIFF: {proj1_name} vs {proj2_name}")
+    if file_filter:
+        print(f" Filter: {file_filter}")
+    print("=" * 60)
+    print()
+
+    # get all files
+    files1 = {f.name: f for f in proj1_path.glob("*.py")}
+    files2 = {f.name: f for f in proj2_path.glob("*.py")}
+
+    all_files = sorted(set(files1.keys()) | set(files2.keys()))
+
+    # apply filter if provided
+    if file_filter:
+        all_files = [f for f in all_files if file_filter.lower() in f.lower()]
+
+    total_additions = 0
+    total_deletions = 0
+    files_changed = 0
+
+    for fname in all_files:
+        f1 = files1.get(fname)
+        f2 = files2.get(fname)
+
+        # get content
+        content1 = f1.read_text().splitlines() if f1 else []
+        content2 = f2.read_text().splitlines() if f2 else []
+
+        # skip if identical
+        if content1 == content2:
+            continue
+
+        files_changed += 1
+
+        # compute diff
+        differ = difflib.unified_diff(
+            content1,
+            content2,
+            fromfile=f"{proj1_name}/{fname}",
+            tofile=f"{proj2_name}/{fname}",
+            lineterm=""
+        )
+
+        diff_lines = list(differ)
+
+        if not diff_lines:
+            continue
+
+        # count additions/deletions
+        additions = sum(1 for line in diff_lines if line.startswith('+') and not line.startswith('+++'))
+        deletions = sum(1 for line in diff_lines if line.startswith('-') and not line.startswith('---'))
+
+        total_additions += additions
+        total_deletions += deletions
+
+        # print file header
+        print(f"─── {fname} ───")
+        print(f"    +{additions} -{deletions}")
+        print()
+
+        # print diff (limit lines for very long diffs)
+        max_lines = 50
+        printed = 0
+        for line in diff_lines:
+            if line.startswith('+++') or line.startswith('---'):
+                continue
+            elif line.startswith('@@'):
+                print(f"  \033[36m{line}\033[0m")
+            elif line.startswith('+'):
+                print(f"  \033[32m{line}\033[0m")
+            elif line.startswith('-'):
+                print(f"  \033[31m{line}\033[0m")
+            else:
+                print(f"  {line}")
+
+            printed += 1
+            if printed >= max_lines:
+                remaining = len(diff_lines) - printed
+                if remaining > 0:
+                    print(f"  ... {remaining} more lines")
+                break
+
+        print()
+
+    # summary
+    print("─" * 60)
+    print(f" SUMMARY: {files_changed} files changed")
+    print(f"   \033[32m+{total_additions} additions\033[0m")
+    print(f"   \033[31m-{total_deletions} deletions\033[0m")
+
+
 def list_projects():
     print("Available projects:")
     for d in sorted(WORKSPACE.iterdir()):
@@ -415,11 +522,20 @@ def main():
         print("usage:")
         print("  compare.py                      # list projects")
         print("  compare.py <proj1> <proj2>      # compare two projects")
+        print("  compare.py --diff <p1> <p2>     # line-by-line diff")
+        print("  compare.py --diff <p1> <p2> <file> # diff specific file")
         print("  compare.py --graph <p1> <p2>    # visual bar chart diff")
         print("  compare.py --watch <p1> <p2>    # live comparison")
         print("  compare.py --watch <n> <p1> <p2> # custom interval")
         print("  compare.py --json <p1> <p2>     # JSON output")
         return
+
+    elif cmd == "--diff":
+        if len(sys.argv) < 4:
+            print("need: --diff <project1> <project2> [file_filter]")
+            return
+        file_filter = sys.argv[4] if len(sys.argv) > 4 else None
+        print_diff(sys.argv[2], sys.argv[3], file_filter)
 
     elif cmd == "--graph":
         if len(sys.argv) < 4:
