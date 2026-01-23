@@ -576,6 +576,115 @@ def export_markdown(snapshot: dict, filepath: Path = None) -> str:
     return markdown
 
 
+def watch_files(interval: int = 5):
+    """live watch for file changes"""
+    import time
+
+    print("=" * 60)
+    print(" LIVE FILE WATCH")
+    print(f" interval: {interval}s")
+    print(" press Ctrl+C to stop")
+    print("=" * 60)
+    print()
+
+    # capture initial state
+    state = {}
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                stat = py_file.stat()
+                state[str(py_file)] = {
+                    "mtime": stat.st_mtime,
+                    "size": stat.st_size,
+                    "hash": hash_file(py_file),
+                }
+            except:
+                pass
+
+    print(f"  monitoring {len(state)} files...")
+    print()
+
+    try:
+        while True:
+            time.sleep(interval)
+
+            changes = []
+            new_files = []
+            deleted_files = []
+
+            # check for changes
+            current_files = set()
+            for project_dir in WORKSPACE.iterdir():
+                if not project_dir.is_dir() or project_dir.name.startswith("."):
+                    continue
+
+                for py_file in project_dir.glob("*.py"):
+                    path = str(py_file)
+                    current_files.add(path)
+
+                    try:
+                        stat = py_file.stat()
+                        file_hash = hash_file(py_file)
+
+                        if path not in state:
+                            # new file
+                            new_files.append({
+                                "path": path,
+                                "name": f"{project_dir.name}/{py_file.name}",
+                            })
+                            state[path] = {
+                                "mtime": stat.st_mtime,
+                                "size": stat.st_size,
+                                "hash": file_hash,
+                            }
+                        elif state[path]["hash"] != file_hash:
+                            # file changed
+                            size_diff = stat.st_size - state[path]["size"]
+                            changes.append({
+                                "name": f"{project_dir.name}/{py_file.name}",
+                                "size_diff": size_diff,
+                                "old_hash": state[path]["hash"],
+                                "new_hash": file_hash,
+                            })
+                            state[path] = {
+                                "mtime": stat.st_mtime,
+                                "size": stat.st_size,
+                                "hash": file_hash,
+                            }
+                    except:
+                        pass
+
+            # check for deleted files
+            for path in list(state.keys()):
+                if path not in current_files:
+                    deleted_files.append(path)
+                    del state[path]
+
+            # report changes
+            now = datetime.now().strftime("%H:%M:%S")
+
+            if new_files:
+                for f in new_files:
+                    print(f"  [{now}] + NEW: {f['name']}")
+
+            if changes:
+                for c in changes:
+                    diff_str = f"+{c['size_diff']}" if c['size_diff'] >= 0 else str(c['size_diff'])
+                    print(f"  [{now}] ~ CHANGED: {c['name']} ({diff_str}b) {c['old_hash']}->{c['new_hash']}")
+
+            if deleted_files:
+                for f in deleted_files:
+                    print(f"  [{now}] - DELETED: {f}")
+
+    except KeyboardInterrupt:
+        print()
+        print("  watch ended")
+        print(f"  final state: {len(state)} files")
+
+
 def print_snapshot(snapshot: dict):
     print("=" * 60)
     print(" SNAPSHOT")
@@ -616,6 +725,8 @@ def main():
         print("  snapshot.py export <id> <file.md> # export to specific file")
         print("  snapshot.py latest         # show latest snapshot")
         print("  snapshot.py --recent [hours] # show recently changed files")
+        print("  snapshot.py --watch        # live watch for file changes")
+        print("  snapshot.py --watch N      # watch with N second interval")
         return
 
     cmd = sys.argv[1]
@@ -737,6 +848,15 @@ def main():
             except:
                 pass
         print_recent(hours)
+
+    elif cmd == "--watch":
+        interval = 5
+        if len(sys.argv) > 2:
+            try:
+                interval = int(sys.argv[2])
+            except:
+                pass
+        watch_files(interval)
 
     else:
         print(f"unknown command: {cmd}")
