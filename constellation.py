@@ -414,6 +414,131 @@ def get_live_status() -> dict:
     return status
 
 
+def get_project_activity(project_name: str) -> dict:
+    """calculate activity metrics for a project"""
+    project_path = WORKSPACE / project_name
+    activity = {
+        "commits_7d": 0,
+        "commits_30d": 0,
+        "last_commit_days": 999,
+        "uncommitted_changes": 0,
+        "total_lines": 0,
+        "score": 0,
+    }
+
+    if not project_path.exists():
+        return activity
+
+    git_dir = project_path / ".git"
+    if not git_dir.exists():
+        return activity
+
+    try:
+        # commits in last 7 days
+        result = subprocess.run(
+            ["git", "log", "--oneline", "--since=7.days"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        if result.returncode == 0:
+            activity["commits_7d"] = len([l for l in result.stdout.strip().split('\n') if l])
+
+        # commits in last 30 days
+        result = subprocess.run(
+            ["git", "log", "--oneline", "--since=30.days"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        if result.returncode == 0:
+            activity["commits_30d"] = len([l for l in result.stdout.strip().split('\n') if l])
+
+        # days since last commit
+        result = subprocess.run(
+            ["git", "log", "-1", "--format=%ct"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            last_commit_ts = int(result.stdout.strip())
+            days_ago = (time.time() - last_commit_ts) / 86400
+            activity["last_commit_days"] = int(days_ago)
+
+        # uncommitted changes
+        result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=project_path,
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        if result.returncode == 0:
+            changes = [l for l in result.stdout.strip().split('\n') if l]
+            activity["uncommitted_changes"] = len(changes)
+
+    except:
+        pass
+
+    # count lines
+    for py_file in project_path.glob("*.py"):
+        try:
+            activity["total_lines"] += len(py_file.read_text().split('\n'))
+        except:
+            pass
+
+    # calculate activity score (weighted)
+    activity["score"] = (
+        activity["commits_7d"] * 10 +
+        activity["commits_30d"] * 2 +
+        activity["uncommitted_changes"] * 5 +
+        max(0, 30 - activity["last_commit_days"])  # bonus for recency
+    )
+
+    return activity
+
+
+def show_top_projects(n: int = 5):
+    """show top N projects ranked by recent activity"""
+    print("=" * 60)
+    print(f" TOP {n} PROJECTS BY ACTIVITY")
+    print("=" * 60)
+    print()
+
+    project_names = list(PROJECTS.keys())
+    activities = {}
+
+    for name in project_names:
+        activities[name] = get_project_activity(name)
+
+    # sort by score
+    ranked = sorted(activities.items(), key=lambda x: -x[1]["score"])[:n]
+
+    print(f"  {'#':<3} {'PROJECT':<15} {'7D':>4} {'30D':>5} {'AGE':>5} {'SCORE':>7}")
+    print("  " + "-" * 45)
+
+    for i, (name, act) in enumerate(ranked, 1):
+        age_str = f"{act['last_commit_days']}d" if act['last_commit_days'] < 999 else "N/A"
+        dirty = "*" if act["uncommitted_changes"] > 0 else " "
+        print(f"  {i:<3} {name:<15}{dirty}{act['commits_7d']:>3} {act['commits_30d']:>5} {age_str:>5} {act['score']:>7}")
+
+    print()
+    print("  7D = commits in 7 days, 30D = commits in 30 days")
+    print("  AGE = days since last commit, * = uncommitted changes")
+    print()
+
+    # show activity breakdown for #1
+    if ranked:
+        top_name, top_act = ranked[0]
+        print(f"  Most active: {top_name}")
+        print(f"    {top_act['commits_7d']} commits this week")
+        print(f"    {top_act['total_lines']} total lines of code")
+
+
 def show_live_display(interval: int = 5):
     """show live updating constellation status"""
     print("\033[?25l", end="")  # hide cursor
@@ -560,6 +685,14 @@ def main():
             except:
                 pass
         show_live_display(interval)
+    elif cmd == "--top":
+        n = 5
+        if len(sys.argv) > 2:
+            try:
+                n = int(sys.argv[2])
+            except:
+                pass
+        show_top_projects(n)
     else:
         print("constellation - maps project connections")
         print()
@@ -576,6 +709,8 @@ def main():
         print("  constellation.py --check     # verify all projects")
         print("  constellation.py --live      # live updating display")
         print("  constellation.py --live <n>  # custom refresh interval")
+        print("  constellation.py --top       # top 5 most active projects")
+        print("  constellation.py --top <n>   # top N most active projects")
         print("  constellation.py --all       # everything")
 
 
