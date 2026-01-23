@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""
+dashboard - generates an HTML dashboard for pulse
+
+creates a static HTML page showing:
+- project stats
+- code growth
+- chain status
+- constellation
+"""
+
+import json
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+WORKSPACE = HOME / "workspace"
+OUTPUT_FILE = HOME / "outputs" / "dashboard.html"
+
+
+def get_code_stats() -> dict:
+    """collect code statistics"""
+    stats = {}
+    total_lines = 0
+    total_files = 0
+
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir():
+            continue
+        if project_path.name.startswith("."):
+            continue
+
+        py_files = list(project_path.glob("**/*.py"))
+        py_files = [f for f in py_files if ".git" not in str(f)]
+
+        lines = 0
+        for py_file in py_files:
+            try:
+                lines += len(py_file.read_text().split("\n"))
+            except:
+                pass
+
+        if py_files:
+            stats[project_path.name] = {
+                "lines": lines,
+                "files": len(py_files)
+            }
+            total_lines += lines
+            total_files += len(py_files)
+
+    stats["_total"] = {"lines": total_lines, "files": total_files}
+    return stats
+
+
+def get_chain_status() -> dict:
+    """get infinite chain status"""
+    state_file = HOME / ".infinite-chain" / "state.json"
+    if not state_file.exists():
+        return {}
+
+    try:
+        return json.loads(state_file.read_text())
+    except:
+        return {}
+
+
+def get_git_status() -> dict:
+    """get git status for all projects"""
+    statuses = {}
+
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir():
+            continue
+        if project_path.name.startswith("."):
+            continue
+        if not (project_path / ".git").exists():
+            continue
+
+        try:
+            result = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=project_path,
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            if result.returncode == 0:
+                if result.stdout.strip():
+                    statuses[project_path.name] = "dirty"
+                else:
+                    statuses[project_path.name] = "clean"
+        except:
+            statuses[project_path.name] = "error"
+
+    return statuses
+
+
+def generate_html() -> str:
+    """generate the dashboard HTML"""
+    code_stats = get_code_stats()
+    chain_status = get_chain_status()
+    git_status = get_git_status()
+
+    timestamp = datetime.now().isoformat(timespec="seconds")
+
+    # build HTML
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>pulse dashboard</title>
+    <style>
+        body {{
+            font-family: monospace;
+            background: #1a1a2e;
+            color: #eee;
+            padding: 20px;
+            max-width: 900px;
+            margin: 0 auto;
+        }}
+        h1, h2 {{
+            color: #00ff88;
+        }}
+        .section {{
+            background: #16213e;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            border-left: 3px solid #00ff88;
+        }}
+        .stat {{
+            display: inline-block;
+            margin: 5px 15px 5px 0;
+            padding: 5px 10px;
+            background: #0f3460;
+            border-radius: 3px;
+        }}
+        .stat-value {{
+            color: #00ff88;
+            font-size: 1.2em;
+        }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+        }}
+        th, td {{
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid #333;
+        }}
+        th {{
+            color: #00ff88;
+        }}
+        .clean {{ color: #00ff88; }}
+        .dirty {{ color: #ff6b6b; }}
+        .footer {{
+            margin-top: 30px;
+            color: #666;
+            font-size: 0.8em;
+        }}
+    </style>
+</head>
+<body>
+    <h1>pulse dashboard</h1>
+    <p>generated: {timestamp}</p>
+
+    <div class="section">
+        <h2>chain status</h2>
+        <div class="stat">iteration <span class="stat-value">{chain_status.get('iteration', 0)}</span></div>
+        <div class="stat">streak <span class="stat-value">{chain_status.get('streak', {}).get('iterations', 0)}</span></div>
+        <div class="stat">completed <span class="stat-value">{len(chain_status.get('completed', []))}</span></div>
+        <div class="stat">ideas <span class="stat-value">{len(chain_status.get('ideas', []))}</span></div>
+    </div>
+
+    <div class="section">
+        <h2>code statistics</h2>
+        <table>
+            <tr><th>project</th><th>lines</th><th>files</th><th>git</th></tr>
+"""
+
+    for name, stats in code_stats.items():
+        if name == "_total":
+            continue
+        git_class = git_status.get(name, "unknown")
+        git_display = "✓" if git_class == "clean" else "✗" if git_class == "dirty" else "?"
+        html += f"""            <tr>
+                <td>{name}</td>
+                <td>{stats['lines']}</td>
+                <td>{stats['files']}</td>
+                <td class="{git_class}">{git_display}</td>
+            </tr>
+"""
+
+    total = code_stats.get("_total", {"lines": 0, "files": 0})
+    html += f"""            <tr>
+                <th>total</th>
+                <th>{total['lines']}</th>
+                <th>{total['files']}</th>
+                <th></th>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <h2>recent completions</h2>
+        <ul>
+"""
+
+    for task in chain_status.get("completed", [])[-5:]:
+        if isinstance(task, dict):
+            desc = task.get("description", "unknown")[:50]
+        else:
+            desc = str(task)[:50]
+        html += f"            <li>{desc}</li>\n"
+
+    html += """        </ul>
+    </div>
+
+    <div class="section">
+        <h2>constellation</h2>
+        <pre>
+             murmur
+            /      \\
+           /        \\
+     selfsame ------- manifesto
+       |    \\       /    |
+       |     \\     /     |
+       |      pulse      |
+       |     /     \\     |
+       |    /       \\    |
+     witness         strange-loops
+           \\        /
+            \\      /
+             relay
+        </pre>
+    </div>
+
+    <div class="footer">
+        <p>pulse dashboard - auto-generated by dashboard.py</p>
+        <p>refresh by running: python3 ~/workspace/pulse/dashboard.py</p>
+    </div>
+</body>
+</html>
+"""
+
+    return html
+
+
+def main():
+    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    html = generate_html()
+    OUTPUT_FILE.write_text(html)
+
+    print(f"dashboard generated: {OUTPUT_FILE}")
+    print(f"open with: xdg-open {OUTPUT_FILE}")
+
+
+if __name__ == "__main__":
+    main()
