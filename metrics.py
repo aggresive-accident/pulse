@@ -19,6 +19,9 @@ WORKSPACE = HOME / "workspace"
 METRICS_FILE = HOME / ".metrics-history.json"
 MEMORY_FILE = HOME / ".memory-history.json"
 
+# quiet mode (minimal output)
+QUIET = False
+
 
 def collect_file_metrics(filepath: Path) -> dict:
     """collect metrics from a single file"""
@@ -150,8 +153,20 @@ def save_metrics(metrics: dict):
     METRICS_FILE.write_text(json.dumps(history, indent=2))
 
 
+def print_metrics_quiet():
+    """print minimal metrics output (script-friendly)"""
+    metrics = collect_all_metrics()
+    totals = metrics["totals"]
+
+    # single line: files lines functions classes complexity
+    print(f"{totals['files']} {totals['lines']} {totals['functions']} {totals['classes']} {totals['complexity_score']}")
+
+
 def print_metrics():
     """print current metrics"""
+    if QUIET:
+        return print_metrics_quiet()
+
     metrics = collect_all_metrics()
 
     print("=" * 60)
@@ -494,6 +509,16 @@ def print_memory():
 
 
 def main():
+    global QUIET
+
+    # check for --quiet flag
+    if "--quiet" in sys.argv or "-q" in sys.argv:
+        QUIET = True
+        if "--quiet" in sys.argv:
+            sys.argv.remove("--quiet")
+        if "-q" in sys.argv:
+            sys.argv.remove("-q")
+
     if len(sys.argv) < 2:
         print_metrics()
         return
@@ -505,6 +530,8 @@ def main():
         print()
         print("usage:")
         print("  metrics.py           # show current metrics")
+        print("  metrics.py --quiet   # minimal output (files lines funcs classes cmplx)")
+        print("  metrics.py -q        # same as --quiet")
         print("  metrics.py --snapshot # save snapshot")
         print("  metrics.py --trend   # show trend over time")
         print("  metrics.py --sparkline # inline mini-charts")
