@@ -723,6 +723,17 @@ def main() -> None:
         print(json.dumps(data, indent=2))
         return
 
+    # Export to file mode
+    if "--export" in flags:
+        data = collect_all_data()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        export_dir = HOME / "outputs"
+        export_dir.mkdir(exist_ok=True)
+        export_file = export_dir / f"pulse_export_{timestamp}.json"
+        export_file.write_text(json.dumps(data, indent=2))
+        print(f"exported to: {export_file}")
+        return
+
     # Merged view mode
     if "--merge" in flags:
         pulse_merge()
