@@ -9,8 +9,10 @@ similarity and contrast
 
 import hashlib
 import json
+import os
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -196,8 +198,99 @@ def print_comparison(proj1_name: str, proj2_name: str):
     print()
 
 
+def watch_comparison(proj1_name: str, proj2_name: str, interval: int = 5):
+    """continuously watch and compare two projects"""
+    proj1_path = WORKSPACE / proj1_name
+    proj2_path = WORKSPACE / proj2_name
+
+    if not proj1_path.exists():
+        print(f"project not found: {proj1_name}")
+        return
+
+    if not proj2_path.exists():
+        print(f"project not found: {proj2_name}")
+        return
+
+    print("\033[?25l", end="")  # hide cursor
+    prev_stats = None
+
+    try:
+        while True:
+            os.system('clear' if os.name != 'nt' else 'cls')
+
+            proj1 = analyze_project(proj1_path)
+            proj2 = analyze_project(proj2_path)
+            comparison = compare_projects(proj1, proj2)
+
+            now = datetime.now().strftime("%H:%M:%S")
+
+            # header
+            print("=" * 60)
+            print(f" LIVE COMPARISON: {proj1_name} vs {proj2_name}")
+            print(f" {now} - refreshing every {interval}s (Ctrl+C to stop)")
+            print("=" * 60)
+            print()
+
+            # current stats
+            p1_lines = proj1['stats']['lines']
+            p2_lines = proj2['stats']['lines']
+            p1_files = proj1['stats']['files']
+            p2_files = proj2['stats']['files']
+
+            print(f"  {proj1_name:15} {p1_files:2} files  {p1_lines:5} lines")
+            print(f"  {proj2_name:15} {p2_files:2} files  {p2_lines:5} lines")
+            print(f"  {'difference':15} {comparison['stats']['files_diff']:+2} files  {comparison['stats']['lines_diff']:+5} lines")
+            print()
+
+            # detect changes since last check
+            curr_stats = (p1_lines, p2_lines, p1_files, p2_files)
+            if prev_stats and curr_stats != prev_stats:
+                print("  \033[33m* CHANGE DETECTED *\033[0m")
+                if curr_stats[0] != prev_stats[0]:
+                    print(f"    {proj1_name} lines: {prev_stats[0]} -> {curr_stats[0]}")
+                if curr_stats[1] != prev_stats[1]:
+                    print(f"    {proj2_name} lines: {prev_stats[1]} -> {curr_stats[1]}")
+                print()
+            prev_stats = curr_stats
+
+            # comparison bars
+            max_lines = max(p1_lines, p2_lines, 1)
+            bar1 = "█" * int((p1_lines / max_lines) * 30)
+            bar2 = "█" * int((p2_lines / max_lines) * 30)
+
+            print("  size comparison:")
+            print(f"    {proj1_name[:8]:8} {bar1:<30} {p1_lines}")
+            print(f"    {proj2_name[:8]:8} {bar2:<30} {p2_lines}")
+            print()
+
+            # file differences
+            only1 = comparison["files"]["only_in_1"]
+            only2 = comparison["files"]["only_in_2"]
+            identical = comparison["files"]["identical"]
+            different = comparison["files"]["different"]
+
+            print(f"  unique to {proj1_name}: {len(only1)}")
+            print(f"  unique to {proj2_name}: {len(only2)}")
+            print(f"  identical: {len(identical)}")
+            print(f"  different: {len(different)}")
+            print()
+
+            # shared elements
+            shared_funcs = len(comparison["shared"]["functions"])
+            shared_imports = len(comparison["shared"]["imports"])
+            print(f"  shared functions: {shared_funcs}")
+            print(f"  shared imports: {shared_imports}")
+
+            time.sleep(interval)
+
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("\033[?25h", end="")  # show cursor
+        print("\n\nwatch ended")
+
+
 def list_projects():
-    """list available projects"""
     print("Available projects:")
     for d in sorted(WORKSPACE.iterdir()):
         if d.is_dir() and not d.name.startswith("."):
@@ -219,10 +312,38 @@ def main():
         print("compare - compare two project directories")
         print()
         print("usage:")
-        print("  compare.py                    # list projects")
-        print("  compare.py <proj1> <proj2>    # compare two projects")
-        print("  compare.py --json <p1> <p2>   # JSON output")
+        print("  compare.py                      # list projects")
+        print("  compare.py <proj1> <proj2>      # compare two projects")
+        print("  compare.py --watch <p1> <p2>    # live comparison")
+        print("  compare.py --watch <n> <p1> <p2> # custom interval")
+        print("  compare.py --json <p1> <p2>     # JSON output")
         return
+
+    elif cmd == "--watch":
+        if len(sys.argv) < 4:
+            print("need: --watch <project1> <project2>")
+            print("  or: --watch <interval> <project1> <project2>")
+            return
+
+        # check if second arg is interval
+        interval = 5
+        proj_start = 2
+
+        try:
+            maybe_interval = int(sys.argv[2])
+            if len(sys.argv) > 4:
+                interval = maybe_interval
+                proj_start = 3
+        except ValueError:
+            pass
+
+        if len(sys.argv) <= proj_start + 1:
+            print("need two projects to compare")
+            return
+
+        proj1_name = sys.argv[proj_start]
+        proj2_name = sys.argv[proj_start + 1]
+        watch_comparison(proj1_name, proj2_name, interval)
 
     elif cmd == "--json":
         if len(sys.argv) < 4:
