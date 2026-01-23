@@ -3,11 +3,14 @@
 pulse - check the heartbeat of this environment
 """
 
+import json
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 HOME = Path.home()
+HISTORY_FILE = HOME / ".pulse-history.json"
 WORKSPACE = HOME / "workspace"
 
 
@@ -195,12 +198,37 @@ def pulse_commits() -> None:
             print(f"  {project_path.name}: (no commits)")
 
 
-def pulse_code() -> None:
-    """Show code statistics per project."""
-    section("CODE STATS")
+def load_history() -> list[dict]:
+    """Load code stats history."""
+    if not HISTORY_FILE.exists():
+        return []
+    try:
+        return json.loads(HISTORY_FILE.read_text())
+    except:
+        return []
 
-    total_lines = 0
-    total_files = 0
+
+def save_snapshot(stats: dict) -> None:
+    """Save current stats as a snapshot."""
+    history = load_history()
+
+    snapshot = {
+        "timestamp": datetime.now().isoformat(),
+        "stats": stats
+    }
+
+    history.append(snapshot)
+
+    # keep last 50 snapshots
+    if len(history) > 50:
+        history = history[-50:]
+
+    HISTORY_FILE.write_text(json.dumps(history, indent=2))
+
+
+def get_code_stats() -> dict:
+    """Collect current code statistics."""
+    stats = {}
 
     for project_path in sorted(WORKSPACE.iterdir()):
         if not project_path.is_dir():
@@ -208,7 +236,6 @@ def pulse_code() -> None:
         if project_path.name.startswith("."):
             continue
 
-        # count python files and lines
         py_files = list(project_path.glob("**/*.py"))
         py_files = [f for f in py_files if ".git" not in str(f)]
 
@@ -220,12 +247,71 @@ def pulse_code() -> None:
                 pass
 
         if py_files:
-            print(f"  {project_path.name}: {lines} lines in {len(py_files)} files")
-            total_lines += lines
-            total_files += len(py_files)
+            stats[project_path.name] = {
+                "lines": lines,
+                "files": len(py_files)
+            }
+
+    return stats
+
+
+def pulse_code() -> None:
+    """Show code statistics per project with comparison to previous run."""
+    section("CODE STATS")
+
+    current = get_code_stats()
+    history = load_history()
+
+    # get previous stats if available
+    prev_stats = history[-1]["stats"] if history else {}
+
+    total_lines = 0
+    total_files = 0
+    total_prev_lines = 0
+
+    for name in sorted(current.keys()):
+        stats = current[name]
+        lines = stats["lines"]
+        files = stats["files"]
+        total_lines += lines
+        total_files += files
+
+        # compare to previous
+        diff_str = ""
+        if name in prev_stats:
+            prev_lines = prev_stats[name]["lines"]
+            total_prev_lines += prev_lines
+            diff = lines - prev_lines
+            if diff > 0:
+                diff_str = f" (+{diff})"
+            elif diff < 0:
+                diff_str = f" ({diff})"
+
+        print(f"  {name}: {lines} lines in {files} files{diff_str}")
+
+    # total comparison
+    total_diff_str = ""
+    if total_prev_lines > 0:
+        total_diff = total_lines - total_prev_lines
+        if total_diff > 0:
+            total_diff_str = f" (+{total_diff})"
+        elif total_diff < 0:
+            total_diff_str = f" ({total_diff})"
 
     print()
-    print(f"  total: {total_lines} lines in {total_files} files")
+    print(f"  total: {total_lines} lines in {total_files} files{total_diff_str}")
+
+    # save this snapshot
+    save_snapshot(current)
+
+    # show history summary if available
+    if len(history) >= 2:
+        print()
+        first = history[0]
+        first_total = sum(s["lines"] for s in first["stats"].values())
+        growth = total_lines - first_total
+        print(f"  history: {len(history)} snapshots")
+        print(f"  growth since first: {growth:+d} lines")
 
 
 def pulse_repos() -> None:
