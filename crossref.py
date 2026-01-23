@@ -155,6 +155,97 @@ def print_crossrefs():
     print(f"TOTAL: {total_refs} cross-project references")
 
 
+def find_deep_connections(data: dict, max_depth: int = 3) -> dict:
+    """find multi-level connections between projects"""
+    projects = data["projects"]
+    connections = {}
+
+    # build direct connection map
+    direct = {}
+    for source, refs in data["references"].items():
+        direct[source] = set(ref["target"] for ref in refs)
+
+    # find paths
+    for start in projects:
+        connections[start] = {}
+
+        for end in projects:
+            if start == end:
+                continue
+
+            # BFS to find shortest path
+            visited = {start}
+            queue = [(start, [start])]
+
+            while queue:
+                current, path = queue.pop(0)
+
+                if len(path) > max_depth:
+                    break
+
+                for neighbor in direct.get(current, []):
+                    if neighbor == end:
+                        connections[start][end] = {
+                            "path": path + [end],
+                            "depth": len(path),
+                        }
+                        break
+                    if neighbor not in visited:
+                        visited.add(neighbor)
+                        queue.append((neighbor, path + [neighbor]))
+
+                if end in connections[start]:
+                    break
+
+    return connections
+
+
+def print_deep_connections(max_depth: int = 3):
+    """print multi-level connection analysis"""
+    data = build_crossrefs()
+    deep = find_deep_connections(data, max_depth)
+
+    print("=" * 60)
+    print(f" DEEP CONNECTIONS (up to depth {max_depth})")
+    print(" how projects connect through others")
+    print("=" * 60)
+    print()
+
+    # show indirect connections only
+    for source in sorted(deep.keys()):
+        indirect = []
+        for target, info in deep[source].items():
+            if info["depth"] > 1:
+                indirect.append((target, info))
+
+        if indirect:
+            print(f"  [{source}]")
+            for target, info in sorted(indirect, key=lambda x: x[1]["depth"]):
+                path_str = " -> ".join(info["path"])
+                print(f"    -> {target} (depth {info['depth']})")
+                print(f"       via: {path_str}")
+            print()
+
+    # show most connected (direct + indirect)
+    print("-" * 60)
+    print("CONNECTIVITY SCORES:")
+    print()
+
+    scores = {}
+    for source in deep:
+        direct_count = len([t for t, i in deep[source].items() if i["depth"] == 1])
+        indirect_count = len([t for t, i in deep[source].items() if i["depth"] > 1])
+        scores[source] = {
+            "direct": direct_count,
+            "indirect": indirect_count,
+            "total": direct_count + indirect_count,
+        }
+
+    for source, score in sorted(scores.items(), key=lambda x: -x[1]["total"]):
+        if score["total"] > 0:
+            print(f"  {source}: {score['direct']} direct, {score['indirect']} indirect")
+
+
 def print_matrix():
     """print reference matrix"""
     data = build_crossrefs()
@@ -212,8 +303,19 @@ def main():
         print("usage:")
         print("  crossref.py          # show all references")
         print("  crossref.py --matrix # reference matrix")
+        print("  crossref.py --deep   # multi-level connections")
+        print("  crossref.py --deep <n> # specify max depth")
         print("  crossref.py --json   # JSON output")
         return
+
+    elif cmd == "--deep":
+        depth = 3
+        if len(sys.argv) > 2:
+            try:
+                depth = int(sys.argv[2])
+            except:
+                pass
+        print_deep_connections(depth)
 
     elif cmd == "--matrix":
         print_matrix()

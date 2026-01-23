@@ -17,6 +17,7 @@ from pathlib import Path
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 METRICS_FILE = HOME / ".metrics-history.json"
+MEMORY_FILE = HOME / ".memory-history.json"
 
 
 def collect_file_metrics(filepath: Path) -> dict:
@@ -356,6 +357,142 @@ def watch_metrics(interval: int = 30):
         print("stopped watching")
 
 
+def collect_file_sizes() -> dict:
+    """collect file sizes for all projects"""
+    timestamp = datetime.now().isoformat()
+
+    sizes = {
+        "timestamp": timestamp,
+        "projects": {},
+        "total_bytes": 0,
+    }
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        project_bytes = 0
+        file_count = 0
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                project_bytes += py_file.stat().st_size
+                file_count += 1
+            except:
+                pass
+
+        sizes["projects"][project_dir.name] = {
+            "bytes": project_bytes,
+            "files": file_count,
+        }
+        sizes["total_bytes"] += project_bytes
+
+    return sizes
+
+
+def load_memory_history() -> list:
+    """load memory history"""
+    if MEMORY_FILE.exists():
+        try:
+            return json.loads(MEMORY_FILE.read_text())
+        except:
+            pass
+    return []
+
+
+def save_memory_snapshot(sizes: dict):
+    """save memory snapshot to history"""
+    history = load_memory_history()
+    history.append(sizes)
+    # keep last 100 entries
+    history = history[-100:]
+    MEMORY_FILE.write_text(json.dumps(history, indent=2))
+
+
+def format_bytes(b: int) -> str:
+    """format bytes human-readable"""
+    if b < 1024:
+        return f"{b} B"
+    elif b < 1024 * 1024:
+        return f"{b / 1024:.1f} KB"
+    else:
+        return f"{b / (1024 * 1024):.2f} MB"
+
+
+def print_memory():
+    """print file size tracking"""
+    history = load_memory_history()
+    current = collect_file_sizes()
+
+    print("=" * 60)
+    print(" FILE SIZE TRACKING")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    # current sizes by project
+    print("CURRENT SIZES:")
+    print(f"  {'PROJECT':<15} {'FILES':>6} {'SIZE':>12}")
+    print("  " + "-" * 35)
+
+    sorted_projects = sorted(
+        current["projects"].items(),
+        key=lambda x: -x[1]["bytes"]
+    )
+
+    for name, data in sorted_projects:
+        size_str = format_bytes(data["bytes"])
+        print(f"  {name:<15} {data['files']:>6} {size_str:>12}")
+
+    print()
+    print(f"  TOTAL: {format_bytes(current['total_bytes'])}")
+
+    # show history if available
+    if len(history) >= 1:
+        print()
+        print("GROWTH OVER TIME:")
+
+        first = history[0]
+
+        # calculate changes
+        first_total = first.get("total_bytes", 0)
+        current_total = current["total_bytes"]
+        change = current_total - first_total
+
+        if first_total > 0:
+            pct = (change / first_total) * 100
+            pct_str = f"{pct:+.1f}%"
+        else:
+            pct_str = "n/a"
+
+        print(f"  first snapshot: {first['timestamp'][:19]}")
+        print(f"  snapshots: {len(history)}")
+        print(f"  growth: {format_bytes(change)} ({pct_str})")
+
+        # sparkline of total size
+        if len(history) >= 2:
+            totals = [h.get("total_bytes", 0) for h in history]
+            totals.append(current_total)
+            sparkline = make_sparkline(totals, width=30)
+            print()
+            print(f"  trend: {sparkline}")
+
+        # per-project growth
+        print()
+        print("  PROJECT CHANGES:")
+        for name, data in sorted_projects[:5]:
+            first_size = first.get("projects", {}).get(name, {}).get("bytes", 0)
+            diff = data["bytes"] - first_size
+            if diff != 0:
+                sign = "+" if diff > 0 else ""
+                print(f"    {name:<15} {sign}{format_bytes(abs(diff))}")
+
+    # save current as snapshot
+    save_memory_snapshot(current)
+    print()
+    print("  (snapshot saved)")
+
+
 def main():
     if len(sys.argv) < 2:
         print_metrics()
@@ -371,6 +508,7 @@ def main():
         print("  metrics.py --snapshot # save snapshot")
         print("  metrics.py --trend   # show trend over time")
         print("  metrics.py --sparkline # inline mini-charts")
+        print("  metrics.py --memory  # track file size changes")
         print("  metrics.py --watch   # continuous monitoring")
         print("  metrics.py --watch <sec> # custom interval")
         print("  metrics.py --json    # JSON output")
@@ -395,6 +533,9 @@ def main():
 
     elif cmd == "--sparkline":
         print_sparklines()
+
+    elif cmd == "--memory":
+        print_memory()
 
     elif cmd == "--json":
         metrics = collect_all_metrics()
