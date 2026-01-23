@@ -290,6 +290,107 @@ def watch_comparison(proj1_name: str, proj2_name: str, interval: int = 5):
         print("\n\nwatch ended")
 
 
+def print_graph(proj1_name: str, proj2_name: str):
+    """print visual graph comparison"""
+    proj1_path = WORKSPACE / proj1_name
+    proj2_path = WORKSPACE / proj2_name
+
+    if not proj1_path.exists():
+        print(f"project not found: {proj1_name}")
+        return
+
+    if not proj2_path.exists():
+        print(f"project not found: {proj2_name}")
+        return
+
+    proj1 = analyze_project(proj1_path)
+    proj2 = analyze_project(proj2_path)
+
+    print("=" * 60)
+    print(f" VISUAL COMPARISON: {proj1_name} vs {proj2_name}")
+    print("=" * 60)
+    print()
+
+    # collect all files
+    all_files = sorted(set(proj1["files"].keys()) | set(proj2["files"].keys()))
+
+    # find max lines for scaling
+    max_lines = 1
+    for f in all_files:
+        max_lines = max(max_lines,
+                        proj1["files"].get(f, {}).get("lines", 0),
+                        proj2["files"].get(f, {}).get("lines", 0))
+
+    # bar width
+    bar_width = 20
+
+    # header
+    print(f"  {'FILE':<20} {proj1_name[:10]:^{bar_width+2}} {proj2_name[:10]:^{bar_width+2}}")
+    print("  " + "-" * (20 + 2 * bar_width + 6))
+
+    for fname in all_files:
+        f1 = proj1["files"].get(fname, {})
+        f2 = proj2["files"].get(fname, {})
+
+        lines1 = f1.get("lines", 0)
+        lines2 = f2.get("lines", 0)
+
+        # create bars
+        bar_len1 = int((lines1 / max_lines) * bar_width) if lines1 > 0 else 0
+        bar_len2 = int((lines2 / max_lines) * bar_width) if lines2 > 0 else 0
+
+        bar1 = "█" * bar_len1 + "░" * (bar_width - bar_len1)
+        bar2 = "█" * bar_len2 + "░" * (bar_width - bar_len2)
+
+        # color indicators
+        if lines1 == 0 and lines2 > 0:
+            # only in proj2
+            indicator = " +"
+        elif lines2 == 0 and lines1 > 0:
+            # only in proj1
+            indicator = " -"
+        elif f1.get("hash") == f2.get("hash"):
+            indicator = " ="
+        else:
+            indicator = " ~"
+
+        short_name = fname[:18] + ".." if len(fname) > 20 else fname
+        print(f"  {short_name:<20} [{bar1}] [{bar2}]{indicator}")
+
+    print("  " + "-" * (20 + 2 * bar_width + 6))
+    print()
+
+    # summary
+    print("  SUMMARY:")
+    total1 = sum(f.get("lines", 0) for f in proj1["files"].values())
+    total2 = sum(f.get("lines", 0) for f in proj2["files"].values())
+
+    bar1 = "█" * int((total1 / max(total1, total2)) * bar_width)
+    bar2 = "█" * int((total2 / max(total1, total2)) * bar_width)
+
+    print(f"  {proj1_name:<12} [{bar1:<{bar_width}}] {total1:>5} lines")
+    print(f"  {proj2_name:<12} [{bar2:<{bar_width}}] {total2:>5} lines")
+    print()
+
+    # difference chart
+    diff = total2 - total1
+    if diff != 0:
+        diff_pct = abs(diff) / max(total1, total2, 1) * 100
+        direction = "+" if diff > 0 else "-"
+        diff_bar = "▓" * int(diff_pct / 5)
+        print(f"  difference: {direction}{abs(diff)} lines ({diff_pct:.1f}%) {diff_bar}")
+    else:
+        print("  difference: same size")
+    print()
+
+    # legend
+    print("  legend:")
+    print("    = identical content")
+    print("    ~ different content")
+    print("    + only in second project")
+    print("    - only in first project")
+
+
 def list_projects():
     print("Available projects:")
     for d in sorted(WORKSPACE.iterdir()):
@@ -314,10 +415,17 @@ def main():
         print("usage:")
         print("  compare.py                      # list projects")
         print("  compare.py <proj1> <proj2>      # compare two projects")
+        print("  compare.py --graph <p1> <p2>    # visual bar chart diff")
         print("  compare.py --watch <p1> <p2>    # live comparison")
         print("  compare.py --watch <n> <p1> <p2> # custom interval")
         print("  compare.py --json <p1> <p2>     # JSON output")
         return
+
+    elif cmd == "--graph":
+        if len(sys.argv) < 4:
+            print("need: --graph <project1> <project2>")
+            return
+        print_graph(sys.argv[2], sys.argv[3])
 
     elif cmd == "--watch":
         if len(sys.argv) < 4:
