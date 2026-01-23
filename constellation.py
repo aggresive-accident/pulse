@@ -7,8 +7,11 @@ traces how they reference each other
 shows the patterns that connect them
 """
 
+import os
 import sys
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
 
 HOME = Path.home()
@@ -356,6 +359,127 @@ def show_git_connections():
         print(f"  {pattern}: {count} commits")
 
 
+def get_live_status() -> dict:
+    """get current status of all projects for live display"""
+    status = {}
+    project_names = list(PROJECTS.keys())
+
+    for project_name in project_names:
+        project_path = WORKSPACE / project_name
+        info = {"exists": False, "files": 0, "lines": 0, "last_commit": "", "dirty": False}
+
+        if not project_path.exists():
+            status[project_name] = info
+            continue
+
+        info["exists"] = True
+
+        # count files and lines
+        for py_file in project_path.glob("*.py"):
+            info["files"] += 1
+            try:
+                info["lines"] += len(py_file.read_text().split('\n'))
+            except:
+                pass
+
+        # get last commit
+        git_dir = project_path / ".git"
+        if git_dir.exists():
+            try:
+                result = subprocess.run(
+                    ["git", "log", "-1", "--format=%h %s", "--date=short"],
+                    cwd=project_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=5
+                )
+                if result.returncode == 0:
+                    info["last_commit"] = result.stdout.strip()[:40]
+
+                # check dirty status
+                result = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=project_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=5
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    info["dirty"] = True
+            except:
+                pass
+
+        status[project_name] = info
+
+    return status
+
+
+def show_live_display(interval: int = 5):
+    """show live updating constellation status"""
+    print("\033[?25l", end="")  # hide cursor
+
+    try:
+        while True:
+            # clear screen
+            os.system('clear' if os.name != 'nt' else 'cls')
+
+            status = get_live_status()
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+            # header
+            print("=" * 60)
+            print(f" CONSTELLATION LIVE - {now}")
+            print(f" refreshing every {interval}s (Ctrl+C to stop)")
+            print("=" * 60)
+            print()
+
+            # status display
+            total_files = 0
+            total_lines = 0
+
+            for name, info in sorted(status.items()):
+                if not info["exists"]:
+                    print(f"  \033[90m{name:15} [missing]\033[0m")
+                    continue
+
+                dirty_marker = "\033[33m*\033[0m" if info["dirty"] else " "
+                print(f"  {dirty_marker}{name:14} ", end="")
+                print(f"{info['files']:2} files ", end="")
+                print(f"{info['lines']:4} lines  ", end="")
+
+                if info["last_commit"]:
+                    print(f"\033[90m{info['last_commit']}\033[0m", end="")
+                print()
+
+                total_files += info["files"]
+                total_lines += info["lines"]
+
+            print()
+            print("-" * 60)
+            print(f"  TOTAL: {len([s for s in status.values() if s['exists']])} projects, {total_files} files, {total_lines} lines")
+            print()
+
+            # mini graph
+            print("  murmur -- voice -- selfsame -- witness")
+            print("     |        |          |          |")
+            print("  manifesto  |      strange-loops   |")
+            print("     |       |          |           |")
+            print("     +--- pulse --------+--- relay --+")
+            print()
+
+            # legend
+            print("  \033[33m*\033[0m = uncommitted changes")
+            print("  \033[90mhash message\033[0m = last commit")
+
+            time.sleep(interval)
+
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("\033[?25h", end="")  # show cursor
+        print("\n\nlive mode ended")
+
+
 def main():
     if len(sys.argv) < 2:
         print("constellation - the network of projects")
@@ -427,6 +551,15 @@ def main():
         print("-" * 40)
         print()
         suggest_integrations()
+    elif cmd == "--live":
+        # get interval from args
+        interval = 5
+        if len(sys.argv) > 2:
+            try:
+                interval = int(sys.argv[2])
+            except:
+                pass
+        show_live_display(interval)
     else:
         print("constellation - maps project connections")
         print()
@@ -441,6 +574,8 @@ def main():
         print("  constellation.py --mermaid   # Mermaid format")
         print("  constellation.py --suggest   # integration ideas")
         print("  constellation.py --check     # verify all projects")
+        print("  constellation.py --live      # live updating display")
+        print("  constellation.py --live <n>  # custom refresh interval")
         print("  constellation.py --all       # everything")
 
 
