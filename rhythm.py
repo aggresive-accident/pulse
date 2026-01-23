@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""
+rhythm - find patterns in commit/edit times
+
+when does the work happen?
+cycles in the data
+the heartbeat of creation
+"""
+
+import json
+import os
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+
+HOME = Path.home()
+WORKSPACE = HOME / "workspace"
+
+
+def get_file_mtimes() -> list:
+    """get modification times of all python files"""
+    mtimes = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                mtime = os.path.getmtime(py_file)
+                dt = datetime.fromtimestamp(mtime)
+                mtimes.append({
+                    "file": f"{project_dir.name}/{py_file.name}",
+                    "time": dt,
+                })
+            except:
+                pass
+
+    return mtimes
+
+
+def get_commit_times() -> list:
+    """get commit times from git history"""
+    commits = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        if not (project_dir / ".git").exists():
+            continue
+
+        try:
+            result = subprocess.run(
+                ["git", "log", "--format=%ci|%s", "-50"],
+                cwd=project_dir, capture_output=True, text=True, timeout=10
+            )
+
+            for line in result.stdout.strip().split('\n'):
+                if '|' in line:
+                    time_str, message = line.split('|', 1)
+                    try:
+                        dt = datetime.fromisoformat(time_str.strip().replace(' ', 'T'))
+                        commits.append({
+                            "project": project_dir.name,
+                            "time": dt,
+                            "message": message[:40],
+                        })
+                    except:
+                        pass
+        except:
+            pass
+
+    return commits
+
+
+def analyze_rhythm(times: list) -> dict:
+    """analyze patterns in times"""
+    if not times:
+        return {}
+
+    # extract hours
+    by_hour = defaultdict(int)
+    by_minute_bucket = defaultdict(int)
+
+    for item in times:
+        dt = item["time"]
+        by_hour[dt.hour] += 1
+        # bucket by 10-minute intervals
+        minute_bucket = (dt.minute // 10) * 10
+        by_minute_bucket[f"{dt.hour:02d}:{minute_bucket:02d}"] += 1
+
+    # find peak times
+    peak_hour = max(by_hour.items(), key=lambda x: x[1]) if by_hour else (0, 0)
+
+    # find time range
+    all_times = [item["time"] for item in times]
+    earliest = min(all_times)
+    latest = max(all_times)
+    span = latest - earliest
+
+    return {
+        "count": len(times),
+        "earliest": earliest.isoformat(),
+        "latest": latest.isoformat(),
+        "span_hours": span.total_seconds() / 3600,
+        "by_hour": dict(by_hour),
+        "peak_hour": peak_hour[0],
+        "peak_count": peak_hour[1],
+    }
+
+
+def print_rhythm():
+    """print rhythm analysis"""
+    print("=" * 60)
+    print(" RHYTHM ANALYSIS")
+    print(" patterns in code activity")
+    print("=" * 60)
+    print()
+
+    # file modification times
+    mtimes = get_file_mtimes()
+    if mtimes:
+        print("FILE MODIFICATIONS:")
+        mtime_analysis = analyze_rhythm(mtimes)
+        print(f"  files analyzed: {mtime_analysis['count']}")
+        print(f"  earliest: {mtime_analysis['earliest'][:19]}")
+        print(f"  latest: {mtime_analysis['latest'][:19]}")
+        print(f"  span: {mtime_analysis['span_hours']:.1f} hours")
+        print()
+
+        # hour distribution
+        print("  activity by hour:")
+        by_hour = mtime_analysis["by_hour"]
+        max_count = max(by_hour.values()) if by_hour else 1
+
+        for hour in range(24):
+            count = by_hour.get(hour, 0)
+            bar_len = int((count / max_count) * 20) if max_count > 0 else 0
+            bar = "█" * bar_len
+            if count > 0:
+                print(f"    {hour:02d}:00 [{bar:20}] {count}")
+        print()
+
+    # commit times
+    commits = get_commit_times()
+    if commits:
+        print("COMMIT RHYTHM:")
+        commit_analysis = analyze_rhythm(commits)
+        print(f"  commits analyzed: {commit_analysis['count']}")
+        print(f"  peak hour: {commit_analysis['peak_hour']:02d}:00 ({commit_analysis['peak_count']} commits)")
+        print()
+
+        # show recent commits with times
+        print("  recent activity:")
+        for commit in sorted(commits, key=lambda x: x["time"], reverse=True)[:5]:
+            time_str = commit["time"].strftime("%H:%M:%S")
+            print(f"    {time_str} [{commit['project']}] {commit['message']}")
+        print()
+
+
+def print_intensity():
+    """print activity intensity over time"""
+    print("=" * 60)
+    print(" ACTIVITY INTENSITY")
+    print("=" * 60)
+    print()
+
+    mtimes = get_file_mtimes()
+    if not mtimes:
+        print("no files found")
+        return
+
+    # sort by time
+    mtimes.sort(key=lambda x: x["time"])
+
+    # bucket into time windows
+    if len(mtimes) < 2:
+        print("not enough data")
+        return
+
+    earliest = mtimes[0]["time"]
+    latest = mtimes[-1]["time"]
+    span = (latest - earliest).total_seconds()
+
+    if span < 60:
+        print("span too short for analysis")
+        return
+
+    # create buckets (10 buckets across the span)
+    num_buckets = 10
+    bucket_size = span / num_buckets
+    buckets = [0] * num_buckets
+
+    for item in mtimes:
+        offset = (item["time"] - earliest).total_seconds()
+        bucket_idx = min(int(offset / bucket_size), num_buckets - 1)
+        buckets[bucket_idx] += 1
+
+    max_bucket = max(buckets)
+
+    # draw intensity chart
+    print(f"  span: {span/60:.1f} minutes")
+    print()
+    print("  intensity over time:")
+    print("  " + "─" * 40)
+
+    for i, count in enumerate(buckets):
+        bar_len = int((count / max_bucket) * 20) if max_bucket > 0 else 0
+        bar = "▓" * bar_len + "░" * (20 - bar_len)
+        time_offset = i * bucket_size / 60
+        print(f"  {time_offset:5.0f}m [{bar}] {count}")
+
+    print("  " + "─" * 40)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print_rhythm()
+        return
+
+    cmd = sys.argv[1]
+
+    if cmd == "--help":
+        print("rhythm - find patterns in commit/edit times")
+        print()
+        print("usage:")
+        print("  rhythm.py           # rhythm analysis")
+        print("  rhythm.py --intensity # activity intensity")
+        print("  rhythm.py --json    # JSON output")
+        return
+
+    elif cmd == "--intensity":
+        print_intensity()
+
+    elif cmd == "--json":
+        mtimes = get_file_mtimes()
+        commits = get_commit_times()
+
+        output = {
+            "timestamp": datetime.now().isoformat(),
+            "file_modifications": analyze_rhythm(mtimes),
+            "commits": analyze_rhythm(commits),
+        }
+        print(json.dumps(output, indent=2))
+
+    else:
+        print(f"unknown command: {cmd}")
+
+
+if __name__ == "__main__":
+    main()

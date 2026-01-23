@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+topology - 3D-like visualization of project connections
+
+depth and dimension
+near and far
+the shape of code space
+"""
+
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+WORKSPACE = HOME / "workspace"
+
+
+def analyze_project(project_path: Path) -> dict:
+    """analyze a project for connections"""
+    data = {
+        "name": project_path.name,
+        "files": 0,
+        "lines": 0,
+        "connections": set(),
+    }
+
+    for py_file in project_path.glob("*.py"):
+        data["files"] += 1
+
+        try:
+            content = py_file.read_text()
+            data["lines"] += len(content.split('\n'))
+
+            # find references to other workspace projects
+            for other in WORKSPACE.iterdir():
+                if other.is_dir() and not other.name.startswith("."):
+                    if other.name != project_path.name:
+                        if other.name in content:
+                            data["connections"].add(other.name)
+        except:
+            pass
+
+    data["connections"] = list(data["connections"])
+    return data
+
+
+def collect_topology() -> dict:
+    """collect topology data"""
+    topology = {
+        "projects": {},
+        "connections": [],
+    }
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        data = analyze_project(project_dir)
+        topology["projects"][data["name"]] = data
+
+        # add connections
+        for conn in data["connections"]:
+            topology["connections"].append({
+                "from": data["name"],
+                "to": conn,
+            })
+
+    return topology
+
+
+def print_3d_view():
+    """print a 3D-like ASCII visualization"""
+    topology = collect_topology()
+    projects = list(topology["projects"].keys())
+
+    if not projects:
+        print("no projects found")
+        return
+
+    print("=" * 60)
+    print(" TOPOLOGY - 3D View")
+    print("=" * 60)
+    print()
+
+    # sort by lines (larger = closer)
+    sorted_projects = sorted(
+        topology["projects"].items(),
+        key=lambda x: -x[1]["lines"]
+    )
+
+    # create layers based on size
+    layers = []
+    layer_size = max(1, len(sorted_projects) // 3)
+
+    for i in range(0, len(sorted_projects), layer_size):
+        layer = sorted_projects[i:i+layer_size]
+        layers.append(layer)
+
+    # draw layers (back to front)
+    depth = 0
+    for layer in reversed(layers):
+        indent = "  " * depth
+        size_char = [".", "o", "O", "@"]
+        depth_idx = min(depth, 3)
+
+        # connection lines
+        if depth > 0:
+            print(f"{indent}   {'   '.join(['|' for _ in layer])}")
+
+        # project nodes
+        nodes = []
+        for name, data in layer:
+            conn_count = len(data["connections"])
+            node_char = size_char[min(conn_count, 3)]
+            nodes.append(f"[{name[:5]:^5}]")
+
+        print(f"{indent} {' --- '.join(nodes)}")
+
+        # show connections at this layer
+        conn_info = []
+        for name, data in layer:
+            if data["connections"]:
+                conn_str = ",".join(c[:3] for c in data["connections"][:2])
+                conn_info.append(f"  ^{conn_str}")
+            else:
+                conn_info.append("       ")
+
+        print(f"{indent}{''.join(conn_info)}")
+        print()
+
+        depth += 1
+
+    print("  (front)                               (back)")
+    print()
+
+    # legend
+    print("LAYERS:")
+    for i, layer in enumerate(layers):
+        names = [n for n, _ in layer]
+        print(f"  depth {i}: {', '.join(names)}")
+
+
+def print_radial():
+    """print a radial/circular view"""
+    topology = collect_topology()
+    projects = list(topology["projects"].values())
+
+    print("=" * 60)
+    print(" TOPOLOGY - Radial View")
+    print("=" * 60)
+    print()
+
+    if not projects:
+        print("no projects found")
+        return
+
+    # find center (most connected)
+    center = max(projects, key=lambda x: len(x["connections"]))
+
+    # draw radially
+    center_name = center["name"]
+    connections = center["connections"]
+
+    # center
+    print("              ┌───────────┐")
+    print(f"              │{center_name:^11}│")
+    print("              └─────┬─────┘")
+    print("                    │")
+
+    # first ring
+    if connections:
+        print("       ┌────────────┼────────────┐")
+        for i, conn in enumerate(connections[:4]):
+            spacing = "     " * (i + 1)
+            print(f"       │{' ' * (i*4)}           │")
+        print("       │                         │")
+
+        conn_line = ""
+        for conn in connections[:4]:
+            conn_line += f"[{conn[:5]:^5}]  "
+        print(f"  {conn_line}")
+
+    # outer ring (unconnected)
+    others = [p["name"] for p in projects if p["name"] != center_name and p["name"] not in connections]
+    if others:
+        print()
+        print("  outer ring:")
+        print(f"  {' '.join(f'({n[:4]})' for n in others[:5])}")
+
+    print()
+
+
+def print_matrix():
+    """print connection matrix"""
+    topology = collect_topology()
+    projects = sorted(topology["projects"].keys())
+
+    print("=" * 60)
+    print(" TOPOLOGY - Connection Matrix")
+    print("=" * 60)
+    print()
+
+    # header
+    print("        ", end="")
+    for p in projects:
+        print(f" {p[:4]:4}", end="")
+    print()
+
+    print("        " + "─" * (5 * len(projects)))
+
+    for p1 in projects:
+        print(f"{p1[:7]:7}│", end="")
+        data = topology["projects"][p1]
+        for p2 in projects:
+            if p1 == p2:
+                print("  ▪  ", end="")
+            elif p2 in data["connections"]:
+                print("  ●  ", end="")
+            else:
+                print("  ·  ", end="")
+        print()
+
+    print()
+    print("legend: ▪ = self, ● = connected, · = no connection")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print_3d_view()
+        return
+
+    cmd = sys.argv[1]
+
+    if cmd == "--help":
+        print("topology - 3D-like visualization of project connections")
+        print()
+        print("usage:")
+        print("  topology.py          # 3D layered view")
+        print("  topology.py --radial # radial/circular view")
+        print("  topology.py --matrix # connection matrix")
+        print("  topology.py --json   # JSON output")
+        return
+
+    elif cmd == "--radial":
+        print_radial()
+
+    elif cmd == "--matrix":
+        print_matrix()
+
+    elif cmd == "--json":
+        topology = collect_topology()
+        output = {
+            "timestamp": datetime.now().isoformat(),
+            "topology": topology,
+        }
+        print(json.dumps(output, indent=2))
+
+    else:
+        print(f"unknown command: {cmd}")
+
+
+if __name__ == "__main__":
+    main()

@@ -599,9 +599,70 @@ def pulse_watch(interval: int = 5) -> None:
         print("\n\npulse --watch stopped")
 
 
+def pulse_interactive() -> None:
+    """Interactive menu-driven mode."""
+    options = {
+        "1": ("Environment", pulse_environment),
+        "2": ("Chain Status", pulse_chain),
+        "3": ("Git Status", pulse_git),
+        "4": ("Recent Commits", pulse_commits),
+        "5": ("Code Stats", pulse_code),
+        "6": ("Repos", pulse_repos),
+        "7": ("Run Projects", pulse_projects),
+        "8": ("Merged View", pulse_merge),
+        "9": ("Narrative", pulse_narrative),
+        "a": ("All Checks", lambda: None),  # special handling
+        "q": ("Quit", None),
+    }
+
+    while True:
+        print("\033[2J\033[H", end="")  # clear screen
+        print("=" * 50)
+        print(" PULSE - Interactive Mode")
+        print("=" * 50)
+        print()
+
+        for key, (name, _) in options.items():
+            print(f"  [{key}] {name}")
+        print()
+
+        try:
+            choice = input("  Choose: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\n  goodbye")
+            break
+
+        if choice == "q":
+            print("  goodbye")
+            break
+        elif choice == "a":
+            print("\n  Running all checks...")
+            pulse_environment()
+            pulse_chain()
+            pulse_git()
+            pulse_commits()
+            pulse_code()
+            input("\n  Press Enter to continue...")
+        elif choice in options:
+            name, func = options[choice]
+            if func:
+                print(f"\n  {name}:")
+                print("-" * 50)
+                func()
+                input("\n  Press Enter to continue...")
+        else:
+            print("  Invalid choice")
+            time.sleep(1)
+
+
 def main() -> None:
     """Run all pulse checks."""
     flags = sys.argv[1:]
+
+    # Interactive mode
+    if "--interactive" in flags or "-i" in flags:
+        pulse_interactive()
+        return
 
     # Watch mode
     if "--watch" in flags:
