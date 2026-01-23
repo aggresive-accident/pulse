@@ -130,6 +130,71 @@ def pulse_environment() -> None:
             print(f"  relay chain: (unreadable)")
 
 
+def pulse_chain() -> None:
+    """Show infinite chain status."""
+    section("INFINITE CHAIN")
+
+    import json
+    state_file = HOME / ".infinite-chain" / "state.json"
+    operator_file = HOME / ".infinite-chain" / ".operator"
+
+    if not state_file.exists():
+        print("  (not initialized)")
+        return
+
+    try:
+        state = json.loads(state_file.read_text())
+    except:
+        print("  (state unreadable)")
+        return
+
+    print(f"  iteration: {state.get('iteration', 0)}")
+    print(f"  streak: {state.get('streak', {}).get('iterations', 0)} iterations")
+    print(f"  ideas queued: {len(state.get('ideas', []))}")
+    print(f"  tasks completed: {len(state.get('completed', []))}")
+
+    if state.get('current_focus'):
+        print(f"  focus: {state['current_focus']}")
+
+    # Check operator mode
+    if operator_file.exists():
+        lines = operator_file.read_text().strip().split('\n')
+        active_commands = [l.strip() for l in lines if l.strip() and not l.strip().startswith('#')]
+        if any(l == "STOP" for l in active_commands):
+            print("  operator: STOPPED")
+        elif any(l.startswith("PRIORITY:") for l in active_commands):
+            print("  operator: has priority")
+        elif active_commands:
+            print("  operator: directed")
+        else:
+            print("  operator: autonomous")
+
+
+def pulse_commits() -> None:
+    """Show last commit times per project."""
+    section("RECENT COMMITS")
+
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir():
+            continue
+        if project_path.name.startswith("."):
+            continue
+        if not (project_path / ".git").exists():
+            continue
+
+        code, output = run_command(
+            ["git", "log", "-1", "--format=%cr - %s"],
+            cwd=project_path
+        )
+        if code == 0 and output.strip():
+            msg = output.strip()
+            if len(msg) > 50:
+                msg = msg[:47] + "..."
+            print(f"  {project_path.name}: {msg}")
+        else:
+            print(f"  {project_path.name}: (no commits)")
+
+
 def pulse_repos() -> None:
     """Show GitHub repos."""
     section("GITHUB REPOS")
@@ -156,8 +221,14 @@ def main() -> None:
     if show_all or "--env" in flags:
         pulse_environment()
 
+    if show_all or "--chain" in flags:
+        pulse_chain()
+
     if show_all or "--git" in flags:
         pulse_git()
+
+    if show_all or "--commits" in flags:
+        pulse_commits()
 
     if show_all or "--repos" in flags:
         pulse_repos()
