@@ -23,6 +23,85 @@ WORKSPACE = HOME / "workspace"
 SNAPSHOTS_DIR = HOME / ".snapshots"
 
 
+def get_recent_files(hours: int = 24) -> list:
+    """get files modified within the last N hours"""
+    import time
+
+    cutoff = time.time() - (hours * 3600)
+    recent = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                mtime = py_file.stat().st_mtime
+                if mtime >= cutoff:
+                    recent.append({
+                        "project": project_dir.name,
+                        "file": py_file.name,
+                        "path": str(py_file),
+                        "mtime": mtime,
+                        "lines": len(py_file.read_text().split("\n")),
+                        "hash": hashlib.md5(py_file.read_bytes()).hexdigest()[:8],
+                    })
+            except:
+                pass
+
+    # sort by modification time (most recent first)
+    recent.sort(key=lambda x: -x["mtime"])
+    return recent
+
+
+def print_recent(hours: int = 24):
+    """print files modified recently"""
+    from datetime import timedelta
+
+    recent = get_recent_files(hours)
+
+    print("=" * 60)
+    print(f" RECENT CHANGES (last {hours} hours)")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    if not recent:
+        print(f"  no files modified in the last {hours} hours")
+        return
+
+    print(f"  {len(recent)} files changed:")
+    print()
+    print(f"  {'PROJECT':<15} {'FILE':<25} {'LINES':>6} {'AGO':>8}")
+    print("  " + "-" * 56)
+
+    now = datetime.now()
+    for f in recent:
+        mtime = datetime.fromtimestamp(f["mtime"])
+        delta = now - mtime
+
+        # format time ago
+        if delta.total_seconds() < 60:
+            ago = f"{int(delta.total_seconds())}s"
+        elif delta.total_seconds() < 3600:
+            ago = f"{int(delta.total_seconds() / 60)}m"
+        else:
+            ago = f"{delta.total_seconds() / 3600:.1f}h"
+
+        print(f"  {f['project']:<15} {f['file']:<25} {f['lines']:>6} {ago:>8}")
+
+    # summary by project
+    print()
+    print("  by project:")
+    projects = {}
+    for f in recent:
+        proj = f["project"]
+        projects[proj] = projects.get(proj, 0) + 1
+
+    for proj, count in sorted(projects.items(), key=lambda x: -x[1]):
+        print(f"    {proj}: {count} files")
+
+
 def hash_file(filepath: Path) -> str:
     """compute hash of a file"""
     try:
@@ -536,6 +615,7 @@ def main():
         print("  snapshot.py export <id>    # export as markdown")
         print("  snapshot.py export <id> <file.md> # export to specific file")
         print("  snapshot.py latest         # show latest snapshot")
+        print("  snapshot.py --recent [hours] # show recently changed files")
         return
 
     cmd = sys.argv[1]
@@ -648,6 +728,15 @@ def main():
             print_merged(merged)
         else:
             print_snapshot(merged)
+
+    elif cmd == "--recent":
+        hours = 24
+        if len(sys.argv) > 2:
+            try:
+                hours = int(sys.argv[2])
+            except:
+                pass
+        print_recent(hours)
 
     else:
         print(f"unknown command: {cmd}")
