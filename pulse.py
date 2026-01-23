@@ -315,6 +315,47 @@ def pulse_code() -> None:
         print(f"  growth since first: {growth:+d} lines")
 
 
+def pulse_git_stats() -> None:
+    """Show detailed git statistics."""
+    section("GIT STATISTICS")
+
+    total_commits = 0
+    total_today = 0
+
+    for project_path in sorted(WORKSPACE.iterdir()):
+        if not project_path.is_dir() or project_path.name.startswith("."):
+            continue
+        if not (project_path / ".git").exists():
+            continue
+
+        # get total commits
+        code, output = run_command(["git", "rev-list", "--count", "HEAD"], cwd=project_path)
+        commits = int(output.strip()) if code == 0 and output.strip().isdigit() else 0
+
+        # get commits today
+        code, output = run_command(
+            ["git", "log", "--oneline", "--since=midnight"],
+            cwd=project_path
+        )
+        today = len(output.strip().split('\n')) if code == 0 and output.strip() else 0
+
+        # get current branch
+        code, branch_out = run_command(["git", "branch", "--show-current"], cwd=project_path)
+        branch = branch_out.strip() if code == 0 else "?"
+
+        if commits > 0:
+            today_str = f" (+{today} today)" if today > 0 else ""
+            print(f"  {project_path.name}: {commits} commits on {branch}{today_str}")
+
+        total_commits += commits
+        total_today += today
+
+    print()
+    print(f"  total: {total_commits} commits across all projects")
+    if total_today > 0:
+        print(f"  today: {total_today} commits")
+
+
 def pulse_repos() -> None:
     """Show GitHub repos."""
     section("GITHUB REPOS")
@@ -704,6 +745,9 @@ def main() -> None:
 
     if show_all or "--git" in flags:
         pulse_git()
+
+    if "--git-stats" in flags:
+        pulse_git_stats()
 
     if show_all or "--commits" in flags:
         pulse_commits()

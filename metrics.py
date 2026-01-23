@@ -10,6 +10,7 @@ what gets measured gets managed
 import json
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -210,6 +211,57 @@ def print_trend():
         print(f"    {key}: {sign}{change}")
 
 
+def watch_metrics(interval: int = 30):
+    """watch metrics continuously, highlight changes"""
+    print("watching metrics (ctrl-c to stop)...")
+    print()
+
+    prev_totals = None
+
+    try:
+        while True:
+            metrics = collect_all_metrics()
+            totals = metrics["totals"]
+
+            # clear screen
+            print("\033[2J\033[H", end="")
+
+            print("=" * 60)
+            print(" METRICS WATCH")
+            print(f" {datetime.now().isoformat(timespec='seconds')}")
+            print("=" * 60)
+            print()
+
+            # show current values with change indicators
+            for key in ["files", "lines", "functions", "classes", "complexity_score"]:
+                val = totals.get(key, 0)
+
+                if prev_totals:
+                    prev = prev_totals.get(key, 0)
+                    diff = val - prev
+                    if diff > 0:
+                        indicator = f" \033[92m+{diff}\033[0m"
+                    elif diff < 0:
+                        indicator = f" \033[91m{diff}\033[0m"
+                    else:
+                        indicator = ""
+                else:
+                    indicator = ""
+
+                label = key.replace("_", " ")
+                print(f"  {label:18} {val:>8}{indicator}")
+
+            print()
+            print(f"  refreshing every {interval}s...")
+
+            prev_totals = totals.copy()
+            time.sleep(interval)
+
+    except KeyboardInterrupt:
+        print()
+        print("stopped watching")
+
+
 def main():
     if len(sys.argv) < 2:
         print_metrics()
@@ -224,8 +276,19 @@ def main():
         print("  metrics.py           # show current metrics")
         print("  metrics.py --snapshot # save snapshot")
         print("  metrics.py --trend   # show trend over time")
+        print("  metrics.py --watch   # continuous monitoring")
+        print("  metrics.py --watch <sec> # custom interval")
         print("  metrics.py --json    # JSON output")
         return
+
+    elif cmd == "--watch":
+        interval = 30
+        if len(sys.argv) > 2:
+            try:
+                interval = int(sys.argv[2])
+            except:
+                pass
+        watch_metrics(interval)
 
     elif cmd == "--snapshot":
         metrics = collect_all_metrics()

@@ -16,6 +16,30 @@ from pathlib import Path
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 
+# color support
+USE_COLOR = False
+COLORS = {
+    "reset": "\033[0m",
+    "red": "\033[91m",
+    "green": "\033[92m",
+    "yellow": "\033[93m",
+    "blue": "\033[94m",
+    "magenta": "\033[95m",
+    "cyan": "\033[96m",
+    "white": "\033[97m",
+    "bold": "\033[1m",
+}
+
+# project colors (cycle through)
+PROJECT_COLORS = ["red", "green", "yellow", "blue", "magenta", "cyan"]
+
+
+def colorize(text: str, color: str) -> str:
+    """colorize text if colors enabled"""
+    if not USE_COLOR:
+        return text
+    return f"{COLORS.get(color, '')}{text}{COLORS['reset']}"
+
 
 def analyze_project(project_path: Path) -> dict:
     """analyze a project for connections"""
@@ -202,31 +226,48 @@ def print_matrix():
     print("=" * 60)
     print()
 
+    # assign colors to projects
+    project_color_map = {}
+    for i, p in enumerate(projects):
+        project_color_map[p] = PROJECT_COLORS[i % len(PROJECT_COLORS)]
+
     # header
     print("        ", end="")
     for p in projects:
-        print(f" {p[:4]:4}", end="")
+        color = project_color_map[p]
+        print(f" {colorize(p[:4], color):4}", end="")
     print()
 
     print("        " + "─" * (5 * len(projects)))
 
     for p1 in projects:
-        print(f"{p1[:7]:7}│", end="")
+        color1 = project_color_map[p1]
+        print(f"{colorize(p1[:7], color1):7}│", end="")
         data = topology["projects"][p1]
         for p2 in projects:
             if p1 == p2:
-                print("  ▪  ", end="")
+                print(f"  {colorize('▪', color1)}  ", end="")
             elif p2 in data["connections"]:
-                print("  ●  ", end="")
+                print(f"  {colorize('●', 'green')}  ", end="")
             else:
                 print("  ·  ", end="")
         print()
 
     print()
-    print("legend: ▪ = self, ● = connected, · = no connection")
+    if USE_COLOR:
+        print(f"legend: {colorize('▪', 'cyan')} = self, {colorize('●', 'green')} = connected, · = no connection")
+    else:
+        print("legend: ▪ = self, ● = connected, · = no connection")
 
 
 def main():
+    global USE_COLOR
+
+    # check for color flag first
+    if "--color" in sys.argv:
+        USE_COLOR = True
+        sys.argv.remove("--color")
+
     if len(sys.argv) < 2:
         print_3d_view()
         return
@@ -240,6 +281,7 @@ def main():
         print("  topology.py          # 3D layered view")
         print("  topology.py --radial # radial/circular view")
         print("  topology.py --matrix # connection matrix")
+        print("  topology.py --color  # enable colors (combine with above)")
         print("  topology.py --json   # JSON output")
         return
 

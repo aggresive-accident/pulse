@@ -8,6 +8,7 @@ unified output
 """
 
 import json
+import random
 import subprocess
 import sys
 from datetime import datetime
@@ -120,6 +121,65 @@ def merge_combined(programs: list) -> str:
     return "\n".join(lines)
 
 
+def merge_weave(programs: list) -> str:
+    """weave outputs by alternating one line from each program"""
+    lines = []
+    lines.append("=" * 60)
+    lines.append(" MERGED OUTPUT (Weave)")
+    lines.append("=" * 60)
+    lines.append("")
+
+    # run all programs
+    outputs = []
+    for prog in programs:
+        result = run_program(prog["path"], prog.get("args", []))
+        name = Path(prog["path"]).stem
+        if result["success"]:
+            output_lines = [l for l in result["stdout"].strip().split('\n') if l.strip()]
+        else:
+            output_lines = []
+        outputs.append({"name": name, "lines": output_lines, "index": 0})
+
+    # weave: take one line from each in round-robin
+    active = [o for o in outputs if o["lines"]]
+    while active:
+        for output in active[:]:  # copy to allow modification
+            if output["index"] < len(output["lines"]):
+                line = output["lines"][output["index"]]
+                lines.append(f"  {line}")
+                output["index"] += 1
+            else:
+                active.remove(output)
+
+    return "\n".join(lines)
+
+
+def merge_shuffle(programs: list) -> str:
+    """shuffle all output lines randomly"""
+    lines = []
+    lines.append("=" * 60)
+    lines.append(" MERGED OUTPUT (Shuffle)")
+    lines.append("=" * 60)
+    lines.append("")
+
+    # collect all lines
+    all_lines = []
+    for prog in programs:
+        result = run_program(prog["path"], prog.get("args", []))
+        name = Path(prog["path"]).stem
+        if result["success"]:
+            for line in result["stdout"].strip().split('\n'):
+                if line.strip():
+                    all_lines.append(f"  {line}")
+
+    # shuffle
+    random.shuffle(all_lines)
+
+    lines.extend(all_lines)
+
+    return "\n".join(lines)
+
+
 # preset merges
 PRESETS = {
     "wisdom": [
@@ -151,6 +211,10 @@ def print_preset(name: str, style: str = "sequential"):
         print(merge_interleaved(programs))
     elif style == "combined":
         print(merge_combined(programs))
+    elif style == "weave":
+        print(merge_weave(programs))
+    elif style == "shuffle":
+        print(merge_shuffle(programs))
     else:
         print(merge_sequential(programs))
 
@@ -176,6 +240,8 @@ def main():
         print("  merge.py <preset>              # sequential merge")
         print("  merge.py <preset> --interleaved # interleave lines")
         print("  merge.py <preset> --combined   # single block")
+        print("  merge.py <preset> --weave      # alternating lines")
+        print("  merge.py <preset> --shuffle    # random order")
         print("  merge.py --json <preset>       # JSON output")
         print()
         print("presets:", ", ".join(PRESETS.keys()))
@@ -210,6 +276,10 @@ def main():
             style = "interleaved"
         elif "--combined" in sys.argv:
             style = "combined"
+        elif "--weave" in sys.argv:
+            style = "weave"
+        elif "--shuffle" in sys.argv:
+            style = "shuffle"
         print_preset(cmd, style)
 
     else:

@@ -221,6 +221,25 @@ def print_report():
     print(generate_report())
 
 
+def print_summary():
+    """print one-line summary"""
+    chain = load_chain_state()
+    stats = count_code()
+    git = get_git_info()
+
+    iteration = chain.get("iteration", 0)
+    completed = len(chain.get("completed", []))
+    projects = stats.get("projects", 0)
+    files = stats.get("files", 0)
+    lines = stats.get("lines", 0)
+    repos = git.get("repos", 0)
+    dirty = git.get("dirty", 0)
+
+    git_status = f"{repos} clean" if dirty == 0 else f"{repos - dirty} clean, {dirty} dirty"
+
+    print(f"iteration {iteration} | {completed} tasks | {projects} projects | {files} files | {lines:,} lines | {git_status}")
+
+
 def main():
     if len(sys.argv) < 2:
         print_report()
@@ -233,10 +252,14 @@ def main():
         print()
         print("usage:")
         print("  report.py          # print report")
+        print("  report.py --summary # one-line summary")
         print("  report.py --save   # save to file")
         print("  report.py --json   # JSON output")
         print("  report.py --list   # list saved reports")
         return
+
+    elif cmd == "--summary":
+        print_summary()
 
     elif cmd == "--save":
         content = generate_report()

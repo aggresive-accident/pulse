@@ -129,12 +129,51 @@ def print_lineage(project: str = None):
         print()
 
 
-def print_tree(func_name: str):
+def get_callees_for_func(func_name: str, lineage: dict) -> list:
+    """get functions that func_name calls"""
+    callees = []
+    for proj, proj_data in lineage["projects"].items():
+        for filename, file_data in proj_data["files"].items():
+            calls = file_data.get("calls", {})
+            if func_name in calls:
+                for callee in calls[func_name]:
+                    callees.append(callee)
+    return list(set(callees))
+
+
+def print_tree_recursive(func_name: str, lineage: dict, depth: int, current_depth: int = 0, visited: set = None):
+    """recursively print call tree"""
+    if visited is None:
+        visited = set()
+
+    if func_name in visited:
+        return
+    visited.add(func_name)
+
+    indent = "    " * current_depth
+    all_funcs = lineage.get("all_functions", {})
+
+    if func_name in all_funcs:
+        files = all_funcs[func_name]
+        loc = files[0] if files else "?"
+        print(f"{indent}{func_name} ({loc})")
+    else:
+        print(f"{indent}{func_name}")
+
+    if current_depth >= depth:
+        return
+
+    callees = get_callees_for_func(func_name, lineage)
+    for callee in callees[:5]:  # limit to 5 per level
+        print_tree_recursive(callee, lineage, depth, current_depth + 1, visited.copy())
+
+
+def print_tree(func_name: str, max_depth: int = 2):
     """print call tree for a specific function"""
     lineage = build_lineage()
 
     print("=" * 60)
-    print(f" CALL TREE: {func_name}")
+    print(f" CALL TREE: {func_name} (depth={max_depth})")
     print("=" * 60)
     print()
 
@@ -148,20 +187,11 @@ def print_tree(func_name: str):
     print(f"  defined in: {', '.join(files)}")
     print()
 
-    # find callers and callees
+    # find callers
     callers = []
-    callees = []
-
     for proj, proj_data in lineage["projects"].items():
         for filename, file_data in proj_data["files"].items():
             calls = file_data.get("calls", {})
-
-            # check if this function calls others
-            if func_name in calls:
-                for callee in calls[func_name]:
-                    callees.append(f"{proj}/{filename}:{callee}")
-
-            # check if others call this function
             for caller, call_list in calls.items():
                 if func_name in call_list:
                     callers.append(f"{proj}/{filename}:{caller}")
@@ -170,14 +200,13 @@ def print_tree(func_name: str):
         print("  called by:")
         for c in callers[:10]:
             print(f"    <- {c}")
+        print()
 
-    if callees:
-        print("  calls:")
-        for c in callees[:10]:
-            print(f"    -> {c}")
+    # recursive call tree
+    print("  calls (tree):")
+    print_tree_recursive(func_name, lineage, max_depth, 0)
 
-    if not callers and not callees:
-        print("  no call relationships found")
+    print()
 
 
 def print_stats():
@@ -225,6 +254,7 @@ def main():
         print("  lineage.py              # all lineage")
         print("  lineage.py <project>    # specific project")
         print("  lineage.py --tree <func> # call tree for function")
+        print("  lineage.py --tree <func> --depth <n> # limit depth")
         print("  lineage.py --stats      # statistics")
         print("  lineage.py --json       # JSON output")
         return
@@ -233,7 +263,15 @@ def main():
         if len(sys.argv) < 3:
             print("need function name")
             return
-        print_tree(sys.argv[2])
+        func_name = sys.argv[2]
+        depth = 2  # default
+        if "--depth" in sys.argv:
+            try:
+                idx = sys.argv.index("--depth")
+                depth = int(sys.argv[idx + 1])
+            except:
+                pass
+        print_tree(func_name, depth)
 
     elif cmd == "--stats":
         print_stats()
