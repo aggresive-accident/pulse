@@ -669,6 +669,106 @@ def export_graph(fmt: str, filepath: Path = None) -> str:
     return str(filepath)
 
 
+def show_timeline(days: int = 7, limit: int = 30):
+    """show chronological timeline of commits across all projects"""
+    print("=" * 60)
+    print(f" COMMIT TIMELINE (last {days} days)")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    # collect all commits with timestamps
+    all_commits = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        git_dir = project_dir / ".git"
+        if not git_dir.exists():
+            continue
+
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(project_dir), "log",
+                 f"--since={days} days ago",
+                 "--format=%ct|%h|%s",
+                 f"-{limit * 2}"],  # get extra in case some projects have more
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                for line in result.stdout.strip().split("\n"):
+                    if "|" in line:
+                        parts = line.split("|", 2)
+                        if len(parts) >= 3:
+                            try:
+                                timestamp = int(parts[0])
+                                all_commits.append({
+                                    "timestamp": timestamp,
+                                    "hash": parts[1],
+                                    "message": parts[2][:40],
+                                    "project": project_dir.name,
+                                })
+                            except:
+                                pass
+        except:
+            pass
+
+    if not all_commits:
+        print("  no commits found in the last {days} days")
+        return
+
+    # sort by timestamp descending (most recent first)
+    all_commits.sort(key=lambda x: -x["timestamp"])
+
+    # limit
+    all_commits = all_commits[:limit]
+
+    # project colors for visual distinction
+    project_colors = {}
+    colors = ["\033[91m", "\033[92m", "\033[93m", "\033[94m", "\033[95m", "\033[96m"]
+    color_idx = 0
+
+    # display
+    current_date = None
+    for commit in all_commits:
+        dt = datetime.fromtimestamp(commit["timestamp"])
+        date_str = dt.strftime("%Y-%m-%d")
+        time_str = dt.strftime("%H:%M")
+
+        # print date header if new day
+        if date_str != current_date:
+            if current_date is not None:
+                print()
+            print(f"  --- {date_str} ---")
+            current_date = date_str
+
+        # assign color to project
+        proj = commit["project"]
+        if proj not in project_colors:
+            project_colors[proj] = colors[color_idx % len(colors)]
+            color_idx += 1
+
+        color = project_colors[proj]
+        reset = "\033[0m"
+
+        print(f"  {time_str} {color}[{proj[:8]:<8}]{reset} {commit['hash']} {commit['message']}")
+
+    print()
+    print("-" * 60)
+    print(f"  {len(all_commits)} commits from {len(project_colors)} projects")
+
+    # legend
+    if len(project_colors) > 1:
+        print()
+        print("  PROJECTS:")
+        for proj, color in sorted(project_colors.items()):
+            reset = "\033[0m"
+            print(f"    {color}■{reset} {proj}")
+
+
 def show_heatmap():
     """show activity heatmap across projects"""
     print("=" * 60)
@@ -876,6 +976,20 @@ def main():
         show_top_projects(n)
     elif cmd == "--heatmap":
         show_heatmap()
+    elif cmd == "--timeline":
+        days = 7
+        limit = 30
+        if len(sys.argv) > 2:
+            try:
+                days = int(sys.argv[2])
+            except:
+                pass
+        if len(sys.argv) > 3:
+            try:
+                limit = int(sys.argv[3])
+            except:
+                pass
+        show_timeline(days, limit)
     else:
         print("constellation - maps project connections")
         print()
@@ -897,6 +1011,8 @@ def main():
         print("  constellation.py --top       # top 5 most active projects")
         print("  constellation.py --top <n>   # top N most active projects")
         print("  constellation.py --heatmap   # activity heatmap")
+        print("  constellation.py --timeline  # chronological commit view")
+        print("  constellation.py --timeline <days> [limit] # custom range")
         print("  constellation.py --all       # everything")
 
 
