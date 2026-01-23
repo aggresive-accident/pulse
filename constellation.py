@@ -669,6 +669,129 @@ def export_graph(fmt: str, filepath: Path = None) -> str:
     return str(filepath)
 
 
+def show_heatmap():
+    """show activity heatmap across projects"""
+    print("=" * 60)
+    print(" ACTIVITY HEATMAP")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    # collect activity data per project
+    activities = {}
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        git_dir = project_dir / ".git"
+        if not git_dir.exists():
+            continue
+
+        # count recent commits
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(project_dir), "log", "--oneline", "-n", "100", "--since=7 days ago"],
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            week_commits = len(result.stdout.strip().split("\n")) if result.stdout.strip() else 0
+
+            result = subprocess.run(
+                ["git", "-C", str(project_dir), "log", "--oneline", "-n", "100", "--since=24 hours ago"],
+                capture_output=True,
+                text=True,
+                timeout=5
+            )
+            day_commits = len(result.stdout.strip().split("\n")) if result.stdout.strip() else 0
+
+            # count files
+            py_files = list(project_dir.glob("*.py"))
+            total_lines = 0
+            for f in py_files:
+                try:
+                    total_lines += len(f.read_text().split("\n"))
+                except:
+                    pass
+
+            activities[project_dir.name] = {
+                "week_commits": week_commits,
+                "day_commits": day_commits,
+                "files": len(py_files),
+                "lines": total_lines,
+            }
+        except:
+            pass
+
+    if not activities:
+        print("  no projects with git history found")
+        return
+
+    # find max for scaling
+    max_week = max(a["week_commits"] for a in activities.values()) or 1
+    max_day = max(a["day_commits"] for a in activities.values()) or 1
+
+    # heat colors (cool to hot)
+    heat_chars = " ░▒▓█"
+
+    def heat_level(value, max_val):
+        if max_val == 0:
+            return 0
+        normalized = value / max_val
+        return int(normalized * (len(heat_chars) - 1))
+
+    # sort by activity
+    sorted_projects = sorted(
+        activities.items(),
+        key=lambda x: -(x[1]["week_commits"] * 10 + x[1]["day_commits"])
+    )
+
+    # display header
+    print(f"  {'PROJECT':<15} {'24H':>4} {'7D':>4} {'FILES':>6} {'HEAT':>6}")
+    print("  " + "-" * 40)
+
+    for name, data in sorted_projects:
+        day_heat = heat_level(data["day_commits"], max_day)
+        week_heat = heat_level(data["week_commits"], max_week)
+
+        # create heat bar (combines day and week)
+        combined = (day_heat * 2 + week_heat) // 3
+        heat_bar = heat_chars[combined] * 5
+
+        # color based on activity
+        if data["day_commits"] > 0:
+            color_start = "\033[91m"  # red (hot)
+        elif data["week_commits"] > 3:
+            color_start = "\033[93m"  # yellow (warm)
+        elif data["week_commits"] > 0:
+            color_start = "\033[92m"  # green (cool)
+        else:
+            color_start = "\033[90m"  # gray (cold)
+        color_end = "\033[0m"
+
+        print(f"  {name:<15} {data['day_commits']:>4} {data['week_commits']:>4} {data['files']:>6} {color_start}{heat_bar}{color_end}")
+
+    print()
+
+    # summary
+    total_day = sum(a["day_commits"] for a in activities.values())
+    total_week = sum(a["week_commits"] for a in activities.values())
+    hottest = max(sorted_projects, key=lambda x: x[1]["day_commits"] * 10 + x[1]["week_commits"])
+
+    print("  SUMMARY:")
+    print(f"    commits today: {total_day}")
+    print(f"    commits this week: {total_week}")
+    print(f"    hottest project: {hottest[0]} ({hottest[1]['week_commits']} this week)")
+    print()
+
+    # heat legend
+    print("  LEGEND:")
+    print(f"    {heat_chars[4]} = very active")
+    print(f"    {heat_chars[2]} = moderately active")
+    print(f"    {heat_chars[0]} = cold/inactive")
+
+
 def main():
     if len(sys.argv) < 2:
         print("constellation - the network of projects")
@@ -751,6 +874,8 @@ def main():
             except:
                 pass
         show_top_projects(n)
+    elif cmd == "--heatmap":
+        show_heatmap()
     else:
         print("constellation - maps project connections")
         print()
@@ -771,6 +896,7 @@ def main():
         print("  constellation.py --live <n>  # custom refresh interval")
         print("  constellation.py --top       # top 5 most active projects")
         print("  constellation.py --top <n>   # top N most active projects")
+        print("  constellation.py --heatmap   # activity heatmap")
         print("  constellation.py --all       # everything")
 
 
