@@ -115,22 +115,35 @@ def analyze_drift(days: int = 7) -> dict:
     return drift
 
 
-def print_drift(days: int = 7):
+def print_drift(days: int = 7, sort_by: str = "commits"):
     """print drift analysis"""
     drift = analyze_drift(days)
 
     print("=" * 60)
     print(f" DRIFT ANALYSIS ({drift['period']})")
-    print(f" since {drift['since']}")
+    print(f" since {drift['since']} | sorted by: {sort_by}")
     print("=" * 60)
     print()
 
     # project activity
     print("PROJECT ACTIVITY:")
-    sorted_projects = sorted(
-        drift["projects"].items(),
-        key=lambda x: -x[1]["commits"]
-    )
+
+    # sort by specified criteria
+    if sort_by == "name":
+        sorted_projects = sorted(
+            drift["projects"].items(),
+            key=lambda x: x[0]
+        )
+    elif sort_by == "files":
+        sorted_projects = sorted(
+            drift["projects"].items(),
+            key=lambda x: -x[1]["files_touched"]
+        )
+    else:  # default: commits
+        sorted_projects = sorted(
+            drift["projects"].items(),
+            key=lambda x: -x[1]["commits"]
+        )
 
     for proj, data in sorted_projects:
         if data["commits"] > 0:
@@ -246,11 +259,26 @@ def main():
         print("usage:")
         print("  drift.py           # 7-day drift analysis")
         print("  drift.py <days>    # custom period")
+        print("  drift.py --sort <by>  # sort by: commits, files, name")
+        print("  drift.py --sort <by> <days>  # sorted with custom period")
         print("  drift.py --velocity # velocity over periods")
         print("  drift.py --snapshot # save for trending")
         print("  drift.py --trend   # show trend")
         print("  drift.py --json    # JSON output")
         return
+
+    elif cmd == "--sort":
+        if len(sys.argv) < 3:
+            print("need sort criteria: commits, files, or name")
+            return
+        sort_by = sys.argv[2]
+        days = 7
+        if len(sys.argv) > 3:
+            try:
+                days = int(sys.argv[3])
+            except:
+                pass
+        print_drift(days, sort_by)
 
     elif cmd == "--velocity":
         print_velocity()
