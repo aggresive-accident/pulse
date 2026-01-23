@@ -18,6 +18,47 @@ WORKSPACE = HOME / "workspace"
 INDEX_FILE = HOME / ".code-index.json"
 
 
+def levenshtein(s1: str, s2: str) -> int:
+    """compute levenshtein distance between two strings"""
+    if len(s1) < len(s2):
+        return levenshtein(s2, s1)
+    if len(s2) == 0:
+        return len(s1)
+
+    prev = range(len(s2) + 1)
+    for i, c1 in enumerate(s1):
+        curr = [i + 1]
+        for j, c2 in enumerate(s2):
+            insertions = prev[j + 1] + 1
+            deletions = curr[j] + 1
+            substitutions = prev[j] + (c1 != c2)
+            curr.append(min(insertions, deletions, substitutions))
+        prev = curr
+    return prev[-1]
+
+
+def fuzzy_match(query: str, text: str, threshold: float = 0.6) -> float:
+    """return similarity score between 0 and 1, or -1 if below threshold"""
+    query_lower = query.lower()
+    text_lower = text.lower()
+
+    # exact substring match gets highest score
+    if query_lower in text_lower:
+        return 1.0
+
+    # compute similarity based on edit distance
+    max_len = max(len(query), len(text))
+    if max_len == 0:
+        return 0.0
+
+    distance = levenshtein(query_lower, text_lower)
+    similarity = 1 - (distance / max_len)
+
+    if similarity >= threshold:
+        return similarity
+    return -1
+
+
 def extract_from_file(filepath: Path) -> dict:
     """extract indexable elements from a file"""
     result = {
@@ -196,6 +237,99 @@ def search(query: str, index: dict = None) -> dict:
     return results
 
 
+def fuzzy_search(query: str, index: dict = None, threshold: float = 0.6) -> dict:
+    """fuzzy search the index for approximate matches"""
+    if index is None:
+        index = load_index()
+
+    results = {
+        "functions": [],
+        "classes": [],
+        "files": [],
+    }
+
+    # search functions with fuzzy matching
+    for func_name, locations in index.get("functions", {}).items():
+        score = fuzzy_match(query, func_name, threshold)
+        if score > 0:
+            results["functions"].append({
+                "name": func_name,
+                "score": round(score, 2),
+                "locations": locations,
+            })
+
+    # search classes with fuzzy matching
+    for cls_name, locations in index.get("classes", {}).items():
+        score = fuzzy_match(query, cls_name, threshold)
+        if score > 0:
+            results["classes"].append({
+                "name": cls_name,
+                "score": round(score, 2),
+                "locations": locations,
+            })
+
+    # search files with fuzzy matching on filename
+    for filepath, info in index.get("files", {}).items():
+        filename = filepath.split("/")[-1].replace(".py", "")
+        score = fuzzy_match(query, filename, threshold)
+        if score > 0:
+            results["files"].append({
+                "path": filepath,
+                "score": round(score, 2),
+                "docstring": info.get("docstring", ""),
+            })
+
+    # sort all results by score descending
+    for key in results:
+        results[key].sort(key=lambda x: -x["score"])
+
+    return results
+
+
+def print_fuzzy_search(query: str, threshold: float = 0.6):
+    """print fuzzy search results"""
+    results = fuzzy_search(query, threshold=threshold)
+
+    print("=" * 60)
+    print(f" FUZZY SEARCH: '{query}' (threshold: {threshold})")
+    print("=" * 60)
+    print()
+
+    found = False
+
+    if results["functions"]:
+        found = True
+        print("FUNCTIONS:")
+        for func in results["functions"][:10]:
+            score_bar = "█" * int(func["score"] * 5)
+            print(f"  {func['name']} [{score_bar:<5}] {func['score']}")
+            for loc in func["locations"][:2]:
+                print(f"    -> {loc['file']}:{loc['line']}")
+        print()
+
+    if results["classes"]:
+        found = True
+        print("CLASSES:")
+        for cls in results["classes"][:10]:
+            score_bar = "█" * int(cls["score"] * 5)
+            print(f"  {cls['name']} [{score_bar:<5}] {cls['score']}")
+            for loc in cls["locations"][:2]:
+                print(f"    -> {loc['file']}:{loc['line']}")
+        print()
+
+    if results["files"]:
+        found = True
+        print("FILES:")
+        for f in results["files"][:10]:
+            score_bar = "█" * int(f["score"] * 5)
+            print(f"  {f['path']} [{score_bar:<5}] {f['score']}")
+        print()
+
+    if not found:
+        print("  no fuzzy matches found")
+        print("  try lowering threshold with --fuzzy <threshold>")
+
+
 def print_search(query: str):
     """print search results"""
     results = search(query)
@@ -282,10 +416,14 @@ def main():
         print("index - generate searchable index of all code")
         print()
         print("usage:")
-        print("  index.py <query>    # search for query")
-        print("  index.py --rebuild  # rebuild index")
-        print("  index.py --stats    # show statistics")
-        print("  index.py --json     # full index as JSON")
+        print("  index.py <query>         # search for query")
+        print("  index.py --fuzzy <query> # fuzzy search (approximate)")
+        print("  index.py --fuzzy <n> <q> # fuzzy with custom threshold")
+        print("  index.py --rebuild       # rebuild index")
+        print("  index.py --stats         # show statistics")
+        print("  index.py --json          # full index as JSON")
+        print()
+        print("fuzzy threshold: 0.0-1.0 (default 0.6)")
         return
 
     elif cmd == "--rebuild":
@@ -298,6 +436,27 @@ def main():
     elif cmd == "--json":
         index = load_index()
         print(json.dumps(index, indent=2))
+
+    elif cmd == "--fuzzy":
+        if len(sys.argv) < 3:
+            print("usage: index.py --fuzzy <query>")
+            print("       index.py --fuzzy <threshold> <query>")
+            return
+
+        # check if first arg after --fuzzy is a threshold
+        threshold = 0.6
+        query_start = 2
+
+        try:
+            maybe_threshold = float(sys.argv[2])
+            if 0 <= maybe_threshold <= 1 and len(sys.argv) > 3:
+                threshold = maybe_threshold
+                query_start = 3
+        except ValueError:
+            pass
+
+        query = " ".join(sys.argv[query_start:])
+        print_fuzzy_search(query, threshold)
 
     else:
         # search query
