@@ -286,6 +286,96 @@ def print_sparklines():
     print("  ▁ = low, █ = high (relative to metric's range)")
 
 
+def compare_snapshots(idx1: int = 0, idx2: int = -1):
+    """compare two snapshots from history"""
+    history = load_history()
+
+    print("=" * 60)
+    print(" SNAPSHOT COMPARISON")
+    print("=" * 60)
+    print()
+
+    if len(history) < 2:
+        print("  need at least 2 snapshots to compare")
+        print("  run: metrics.py --snapshot")
+        return
+
+    # handle negative indices
+    n = len(history)
+    if idx1 < 0:
+        idx1 = n + idx1
+    if idx2 < 0:
+        idx2 = n + idx2
+
+    # bounds check
+    idx1 = max(0, min(idx1, n - 1))
+    idx2 = max(0, min(idx2, n - 1))
+
+    snap1 = history[idx1]
+    snap2 = history[idx2]
+
+    print(f"  comparing snapshot {idx1} vs {idx2}")
+    print(f"  A: {snap1['timestamp'][:19]} (index {idx1})")
+    print(f"  B: {snap2['timestamp'][:19]} (index {idx2})")
+    print()
+
+    # compare totals
+    print("TOTALS COMPARISON:")
+    print(f"  {'METRIC':<15} {'A':>10} {'B':>10} {'CHANGE':>12}")
+    print("  " + "-" * 50)
+
+    keys = ["files", "lines", "functions", "classes", "complexity_score"]
+    for key in keys:
+        val1 = snap1["totals"].get(key, 0)
+        val2 = snap2["totals"].get(key, 0)
+        diff = val2 - val1
+
+        if diff > 0:
+            change = f"\033[92m+{diff}\033[0m"
+        elif diff < 0:
+            change = f"\033[91m{diff}\033[0m"
+        else:
+            change = "0"
+
+        label = key.replace("_", " ")
+        print(f"  {label:<15} {val1:>10} {val2:>10} {change:>12}")
+
+    print()
+
+    # compare by project
+    print("BY PROJECT:")
+    projects1 = set(snap1.get("projects", {}).keys())
+    projects2 = set(snap2.get("projects", {}).keys())
+    all_projects = sorted(projects1 | projects2)
+
+    print(f"  {'PROJECT':<15} {'A lines':>10} {'B lines':>10} {'CHANGE':>12}")
+    print("  " + "-" * 50)
+
+    for proj in all_projects:
+        lines1 = snap1.get("projects", {}).get(proj, {}).get("lines", 0)
+        lines2 = snap2.get("projects", {}).get(proj, {}).get("lines", 0)
+        diff = lines2 - lines1
+
+        if diff > 0:
+            change = f"\033[92m+{diff}\033[0m"
+        elif diff < 0:
+            change = f"\033[91m{diff}\033[0m"
+        else:
+            change = "0"
+
+        print(f"  {proj:<15} {lines1:>10} {lines2:>10} {change:>12}")
+
+    # new/removed projects
+    new_projects = projects2 - projects1
+    removed_projects = projects1 - projects2
+
+    if new_projects:
+        print()
+        print(f"  NEW: {', '.join(new_projects)}")
+    if removed_projects:
+        print(f"  REMOVED: {', '.join(removed_projects)}")
+
+
 def print_trend():
     """print metrics trend over time"""
     history = load_history()
@@ -533,6 +623,8 @@ def main():
         print("  metrics.py --quiet   # minimal output (files lines funcs classes cmplx)")
         print("  metrics.py -q        # same as --quiet")
         print("  metrics.py --snapshot # save snapshot")
+        print("  metrics.py --compare # compare first and latest snapshot")
+        print("  metrics.py --compare <idx1> <idx2> # compare specific snapshots")
         print("  metrics.py --trend   # show trend over time")
         print("  metrics.py --sparkline # inline mini-charts")
         print("  metrics.py --memory  # track file size changes")
@@ -554,6 +646,21 @@ def main():
         metrics = collect_all_metrics()
         save_metrics(metrics)
         print(f"snapshot saved: {metrics['totals']['lines']} lines")
+
+    elif cmd == "--compare":
+        idx1 = 0  # first
+        idx2 = -1  # latest
+        if len(sys.argv) > 2:
+            try:
+                idx1 = int(sys.argv[2])
+            except:
+                pass
+        if len(sys.argv) > 3:
+            try:
+                idx2 = int(sys.argv[3])
+            except:
+                pass
+        compare_snapshots(idx1, idx2)
 
     elif cmd == "--trend":
         print_trend()
