@@ -76,6 +76,117 @@ def get_commit_times() -> list:
     return commits
 
 
+def get_commit_messages() -> list:
+    """get full commit messages from git history"""
+    messages = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        if not (project_dir / ".git").exists():
+            continue
+
+        try:
+            result = subprocess.run(
+                ["git", "log", "--format=%s", "-100"],
+                cwd=project_dir, capture_output=True, text=True, timeout=10
+            )
+
+            for line in result.stdout.strip().split('\n'):
+                if line.strip():
+                    messages.append({
+                        "project": project_dir.name,
+                        "message": line.strip(),
+                    })
+        except:
+            pass
+
+    return messages
+
+
+def print_words(top_n: int = 20):
+    """analyze word frequency in commit messages"""
+    import re
+
+    print("=" * 60)
+    print(" COMMIT MESSAGE WORD ANALYSIS")
+    print("=" * 60)
+    print()
+
+    messages = get_commit_messages()
+
+    if not messages:
+        print("no commit messages found")
+        return
+
+    # count words
+    word_counts = defaultdict(int)
+    total_words = 0
+
+    # common words to skip
+    stop_words = {
+        "a", "an", "the", "to", "for", "of", "in", "on", "at", "by",
+        "and", "or", "is", "it", "as", "be", "was", "with", "that",
+        "this", "from", "co-authored-by:", "claude", "opus", "4.5",
+        "noreply@anthropic.com", "4", "5",
+    }
+
+    for msg in messages:
+        # extract words (alphanumeric only)
+        words = re.findall(r'\b[a-zA-Z]{2,}\b', msg["message"].lower())
+        for word in words:
+            if word not in stop_words:
+                word_counts[word] += 1
+                total_words += 1
+
+    # sort by frequency
+    sorted_words = sorted(word_counts.items(), key=lambda x: -x[1])
+
+    print(f"  total messages: {len(messages)}")
+    print(f"  total words: {total_words}")
+    print(f"  unique words: {len(word_counts)}")
+    print()
+
+    print(f"  TOP {top_n} WORDS:")
+    print("  " + "-" * 40)
+
+    max_count = sorted_words[0][1] if sorted_words else 1
+
+    for word, count in sorted_words[:top_n]:
+        bar_len = int((count / max_count) * 20)
+        bar = "█" * bar_len
+        pct = (count / total_words) * 100
+        print(f"  {word:15} {bar:<20} {count:3} ({pct:.1f}%)")
+
+    print()
+
+    # action verbs analysis
+    action_verbs = ["add", "fix", "update", "create", "remove", "refactor",
+                    "implement", "change", "move", "rename", "delete", "improve"]
+    print("  ACTION VERBS:")
+    verb_counts = [(v, word_counts.get(v, 0)) for v in action_verbs]
+    verb_counts.sort(key=lambda x: -x[1])
+
+    for verb, count in verb_counts:
+        if count > 0:
+            bar = "█" * min(count, 20)
+            print(f"    {verb:12} {bar} {count}")
+
+    print()
+
+    # words by project
+    print("  WORDS BY PROJECT:")
+    project_words = defaultdict(int)
+    for msg in messages:
+        words = re.findall(r'\b[a-zA-Z]{2,}\b', msg["message"].lower())
+        project_words[msg["project"]] += len([w for w in words if w not in stop_words])
+
+    for project, count in sorted(project_words.items(), key=lambda x: -x[1]):
+        bar = "█" * min(int(count / 5), 20)
+        print(f"    {project:12} {bar} {count}")
+
+
 def analyze_rhythm(times: list) -> dict:
     """analyze patterns in times"""
     if not times:
@@ -444,6 +555,8 @@ def main():
         print("  rhythm.py --histogram day    # by day of week")
         print("  rhythm.py --timeline    # commit timeline (14 days)")
         print("  rhythm.py --timeline N  # timeline for N days")
+        print("  rhythm.py --words       # commit message word analysis")
+        print("  rhythm.py --words N     # show top N words")
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
         return
@@ -456,6 +569,15 @@ def main():
 
     elif cmd == "--intensity":
         print_intensity()
+
+    elif cmd == "--words":
+        top_n = 20
+        if len(sys.argv) > 2:
+            try:
+                top_n = int(sys.argv[2])
+            except:
+                pass
+        print_words(top_n)
 
     elif cmd == "--timeline":
         days = 14
