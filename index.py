@@ -137,10 +137,17 @@ def build_index() -> dict:
             path = f"{project}/{py_file.name}"
             extracted = extract_from_file(py_file)
 
+            # get file modification time
+            try:
+                mtime = py_file.stat().st_mtime
+            except:
+                mtime = 0
+
             index["files"][path] = {
                 "docstring": extracted["docstring"][:100] if extracted["docstring"] else "",
                 "functions": len(extracted["functions"]),
                 "classes": len(extracted["classes"]),
+                "mtime": mtime,
             }
 
             # index functions
@@ -379,6 +386,71 @@ def print_search(query: str):
         print("  no results found")
 
 
+def print_by_age(sort_order: str = "newest", limit: int = 20):
+    """print files sorted by modification time"""
+    import time
+
+    index = load_index()
+    files = index.get("files", {})
+
+    # build list with age info
+    file_list = []
+    now = time.time()
+
+    for path, info in files.items():
+        mtime = info.get("mtime", 0)
+        if mtime == 0:
+            # no mtime stored, check actual file
+            full_path = WORKSPACE / path
+            if full_path.exists():
+                try:
+                    mtime = full_path.stat().st_mtime
+                except:
+                    mtime = 0
+
+        age_seconds = now - mtime if mtime > 0 else float('inf')
+        file_list.append({
+            "path": path,
+            "mtime": mtime,
+            "age": age_seconds,
+            "functions": info.get("functions", 0),
+            "docstring": info.get("docstring", ""),
+        })
+
+    # sort by age
+    if sort_order == "newest":
+        file_list.sort(key=lambda x: x["age"])
+        title = "NEWEST FILES"
+    else:
+        file_list.sort(key=lambda x: -x["age"])
+        title = "OLDEST FILES"
+
+    print("=" * 60)
+    print(f" {title} (sorted by modification time)")
+    print("=" * 60)
+    print()
+
+    for f in file_list[:limit]:
+        # format age
+        age = f["age"]
+        if age == float('inf'):
+            age_str = "unknown"
+        elif age < 60:
+            age_str = f"{int(age)}s ago"
+        elif age < 3600:
+            age_str = f"{int(age/60)}m ago"
+        elif age < 86400:
+            age_str = f"{int(age/3600)}h ago"
+        else:
+            age_str = f"{int(age/86400)}d ago"
+
+        funcs = f["functions"]
+        print(f"  {f['path']:<35} {age_str:>12}  ({funcs} funcs)")
+
+    print()
+    print(f"  showing {min(limit, len(file_list))} of {len(file_list)} files")
+
+
 def print_stats():
     """print index statistics"""
     index = load_index()
@@ -419,6 +491,9 @@ def main():
         print("  index.py <query>         # search for query")
         print("  index.py --fuzzy <query> # fuzzy search (approximate)")
         print("  index.py --fuzzy <n> <q> # fuzzy with custom threshold")
+        print("  index.py --age           # show files by age (newest first)")
+        print("  index.py --age oldest    # show oldest files first")
+        print("  index.py --age newest N  # show N newest files")
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
         print("  index.py --json          # full index as JSON")
@@ -429,6 +504,35 @@ def main():
     elif cmd == "--rebuild":
         index = save_index()
         print(f"index rebuilt: {len(index['files'])} files")
+
+    elif cmd == "--age":
+        sort_order = "newest"
+        limit = 20
+
+        # parse options
+        if len(sys.argv) > 2:
+            arg = sys.argv[2]
+            if arg == "oldest":
+                sort_order = "oldest"
+                if len(sys.argv) > 3:
+                    try:
+                        limit = int(sys.argv[3])
+                    except:
+                        pass
+            elif arg == "newest":
+                if len(sys.argv) > 3:
+                    try:
+                        limit = int(sys.argv[3])
+                    except:
+                        pass
+            else:
+                # might be a number
+                try:
+                    limit = int(arg)
+                except:
+                    pass
+
+        print_by_age(sort_order, limit)
 
     elif cmd == "--stats":
         print_stats()
