@@ -637,10 +637,26 @@ def print_changes(hours: int = 24, show_all: bool = False):
 
 
 def main():
+    # check for --json flag first
+    output_json = "--json" in sys.argv
+    if output_json and sys.argv.index("--json") != 1:
+        sys.argv.remove("--json")
+
     if len(sys.argv) < 2:
-        print_stats()
-        print()
-        print("usage: index.py <search_query>")
+        if output_json:
+            index = load_index()
+            stats = {
+                "timestamp": datetime.now().isoformat(),
+                "files": len(index.get("files", {})),
+                "functions": len(index.get("functions", {})),
+                "classes": len(index.get("classes", {})),
+                "imports": len(index.get("imports", {})),
+            }
+            print(json.dumps(stats, indent=2))
+        else:
+            print_stats()
+            print()
+            print("usage: index.py <search_query>")
         return
 
     cmd = sys.argv[1]
@@ -650,7 +666,9 @@ def main():
         print()
         print("usage:")
         print("  index.py <query>         # search for query")
+        print("  index.py <query> --json  # search with JSON output")
         print("  index.py --fuzzy <query> # fuzzy search (approximate)")
+        print("  index.py --fuzzy <q> --json # fuzzy with JSON output")
         print("  index.py --fuzzy <n> <q> # fuzzy with custom threshold")
         print("  index.py --age           # show files by age (newest first)")
         print("  index.py --age oldest    # show oldest files first")
@@ -662,8 +680,10 @@ def main():
         print("  index.py --changes --all # show all files grouped by recency")
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
+        print("  index.py --stats --json  # stats as JSON")
         print("  index.py --json          # full index as JSON")
         print()
+        print("--json can be combined with search/fuzzy/stats for machine output")
         print("fuzzy threshold: 0.0-1.0 (default 0.6)")
         return
 
@@ -746,11 +766,31 @@ def main():
             pass
 
         query = " ".join(sys.argv[query_start:])
-        print_fuzzy_search(query, threshold)
+
+        if output_json:
+            results = fuzzy_search(query, threshold=threshold)
+            output = {
+                "timestamp": datetime.now().isoformat(),
+                "query": query,
+                "threshold": threshold,
+                "results": results,
+            }
+            print(json.dumps(output, indent=2))
+        else:
+            print_fuzzy_search(query, threshold)
 
     else:
         # search query
-        print_search(cmd)
+        if output_json:
+            results = search(cmd)
+            output = {
+                "timestamp": datetime.now().isoformat(),
+                "query": cmd,
+                "results": results,
+            }
+            print(json.dumps(output, indent=2))
+        else:
+            print_search(cmd)
 
 
 if __name__ == "__main__":
