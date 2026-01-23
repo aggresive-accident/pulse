@@ -16,6 +16,10 @@ from pathlib import Path
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 ANCHORS_FILE = HOME / ".anchors.json"
+CHAIN_STATE = HOME / ".infinite-chain" / "state.json"
+
+# milestone intervals - auto-anchor at these iterations
+MILESTONES = [25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 400, 500, 1000]
 
 
 def run_git(project_path: Path, args: list) -> tuple:
@@ -41,6 +45,41 @@ def load_anchors() -> dict:
         except:
             pass
     return {"anchors": []}
+
+
+def get_chain_iteration() -> int:
+    """get current chain iteration"""
+    if CHAIN_STATE.exists():
+        try:
+            state = json.loads(CHAIN_STATE.read_text())
+            return state.get("iteration", 0)
+        except:
+            pass
+    return 0
+
+
+def is_milestone(iteration: int) -> bool:
+    """check if iteration is a milestone"""
+    return iteration in MILESTONES
+
+
+def get_next_milestone(iteration: int) -> int:
+    """get the next milestone after current iteration"""
+    for m in MILESTONES:
+        if m > iteration:
+            return m
+    # beyond defined milestones, use every 100
+    return ((iteration // 100) + 1) * 100
+
+
+def has_milestone_anchor(iteration: int) -> bool:
+    """check if we already have an anchor for this milestone"""
+    data = load_anchors()
+    anchor_name = f"iteration-{iteration}"
+    for anchor in data.get("anchors", []):
+        if anchor.get("name") == anchor_name:
+            return True
+    return False
 
 
 def save_anchors(data: dict):
@@ -156,8 +195,38 @@ def show_anchor(name_or_idx: str):
         print(f"    {proj}: {info['commit']} - {info['message']}")
 
 
+def check_milestone(auto_anchor: bool = False) -> bool:
+    """check if we're at a milestone and optionally auto-anchor"""
+    iteration = get_chain_iteration()
+
+    if iteration == 0:
+        print("chain iteration unknown")
+        return False
+
+    print(f"current iteration: {iteration}")
+    print(f"next milestone: {get_next_milestone(iteration)}")
+
+    if is_milestone(iteration):
+        if has_milestone_anchor(iteration):
+            print(f"milestone {iteration} already anchored")
+            return False
+        else:
+            print(f"MILESTONE {iteration} reached!")
+            if auto_anchor:
+                drop_anchor(
+                    f"iteration-{iteration}",
+                    f"Automatic milestone anchor at iteration {iteration}"
+                )
+                return True
+            else:
+                print("  run 'anchor.py milestone --auto' to anchor")
+                return False
+    else:
+        print(f"not at a milestone ({MILESTONES[:5]}...)")
+        return False
+
+
 def compare_to_anchor(name_or_idx: str):
-    """compare current state to an anchor"""
     data = load_anchors()
     anchors = data.get("anchors", [])
 
@@ -234,7 +303,11 @@ def main():
         print("  anchor.py drop <name>      # create anchor")
         print("  anchor.py show <name>      # show anchor details")
         print("  anchor.py compare <name>   # compare current to anchor")
+        print("  anchor.py milestone        # check if at chain milestone")
+        print("  anchor.py milestone --auto # auto-anchor if at milestone")
         print("  anchor.py --json           # JSON output")
+        print()
+        print(f"milestones: {MILESTONES}")
         return
 
     elif cmd == "drop":
@@ -260,6 +333,10 @@ def main():
     elif cmd == "--json":
         data = load_anchors()
         print(json.dumps(data, indent=2))
+
+    elif cmd == "milestone":
+        auto = "--auto" in sys.argv
+        check_milestone(auto_anchor=auto)
 
     else:
         # maybe it's a name to show
