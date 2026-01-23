@@ -278,8 +278,145 @@ def compare_snapshots(snap1: dict, snap2: dict) -> str:
     return "\n".join(lines)
 
 
+def merge_snapshots(snapshot_ids: list) -> dict:
+    """merge multiple snapshots into a combined view"""
+    snapshots = []
+    for sid in snapshot_ids:
+        snap = load_snapshot(sid)
+        if snap:
+            snapshots.append(snap)
+
+    if not snapshots:
+        return {"error": "no valid snapshots found"}
+
+    if len(snapshots) == 1:
+        return snapshots[0]
+
+    # sort by timestamp
+    snapshots.sort(key=lambda s: s.get("timestamp", ""))
+
+    merged = {
+        "type": "merged",
+        "timestamp": datetime.now().isoformat(),
+        "sources": [s.get("id") for s in snapshots],
+        "timespan": {
+            "first": snapshots[0].get("timestamp"),
+            "last": snapshots[-1].get("timestamp"),
+        },
+        "projects": {},
+        "chain_history": [],
+        "summary_history": [],
+    }
+
+    # track all unique projects across all snapshots
+    all_project_names = set()
+    for snap in snapshots:
+        all_project_names.update(snap.get("projects", {}).keys())
+
+    # for each project, track its evolution
+    for project_name in sorted(all_project_names):
+        merged["projects"][project_name] = {
+            "history": [],
+            "first_seen": None,
+            "last_seen": None,
+        }
+
+        for snap in snapshots:
+            if project_name in snap.get("projects", {}):
+                proj_state = snap["projects"][project_name]
+                merged["projects"][project_name]["history"].append({
+                    "snapshot": snap.get("id"),
+                    "timestamp": snap.get("timestamp"),
+                    "files": len(proj_state.get("files", [])),
+                    "lines": proj_state.get("total_lines", 0),
+                    "commit": proj_state.get("git", {}).get("commit", "n/a"),
+                })
+
+                if merged["projects"][project_name]["first_seen"] is None:
+                    merged["projects"][project_name]["first_seen"] = snap.get("id")
+                merged["projects"][project_name]["last_seen"] = snap.get("id")
+
+    # track chain state evolution
+    for snap in snapshots:
+        chain = snap.get("chain", {})
+        merged["chain_history"].append({
+            "snapshot": snap.get("id"),
+            "timestamp": snap.get("timestamp"),
+            "iteration": chain.get("iteration", 0),
+            "completed": chain.get("completed", 0),
+        })
+
+    # track summary evolution
+    for snap in snapshots:
+        summary = snap.get("summary", {})
+        merged["summary_history"].append({
+            "snapshot": snap.get("id"),
+            "timestamp": snap.get("timestamp"),
+            "projects": summary.get("projects", 0),
+            "files": summary.get("files", 0),
+            "lines": summary.get("lines", 0),
+        })
+
+    return merged
+
+
+def print_merged(merged: dict):
+    """print merged snapshot view"""
+    print("=" * 60)
+    print(" MERGED SNAPSHOT VIEW")
+    print(f" Sources: {len(merged.get('sources', []))} snapshots")
+    timespan = merged.get("timespan", {})
+    print(f" From: {timespan.get('first', 'unknown')[:19]}")
+    print(f" To: {timespan.get('last', 'unknown')[:19]}")
+    print("=" * 60)
+    print()
+
+    # summary evolution
+    history = merged.get("summary_history", [])
+    if len(history) > 1:
+        first = history[0]
+        last = history[-1]
+        print("EVOLUTION:")
+        print(f"  Projects: {first.get('projects', 0)} -> {last.get('projects', 0)}")
+        print(f"  Files: {first.get('files', 0)} -> {last.get('files', 0)}")
+        print(f"  Lines: {first.get('lines', 0)} -> {last.get('lines', 0)} ({last.get('lines', 0) - first.get('lines', 0):+d})")
+        print()
+
+    # chain evolution
+    chain_hist = merged.get("chain_history", [])
+    if len(chain_hist) > 1:
+        first = chain_hist[0]
+        last = chain_hist[-1]
+        print("CHAIN:")
+        print(f"  Iterations: {first.get('iteration', 0)} -> {last.get('iteration', 0)}")
+        print(f"  Completed: {first.get('completed', 0)} -> {last.get('completed', 0)}")
+        print()
+
+    # project evolution
+    print("PROJECT EVOLUTION:")
+    for name, data in sorted(merged.get("projects", {}).items()):
+        hist = data.get("history", [])
+        if not hist:
+            continue
+
+        first = hist[0]
+        last = hist[-1]
+
+        line_delta = last.get("lines", 0) - first.get("lines", 0)
+        delta_str = f"{line_delta:+d}" if line_delta != 0 else ""
+
+        print(f"  {name}:")
+        print(f"    lines: {first.get('lines', 0)} -> {last.get('lines', 0)} {delta_str}")
+        print(f"    seen in: {len(hist)} snapshots")
+        if len(hist) > 1:
+            commits = [h.get("commit", "n/a") for h in hist]
+            unique_commits = list(dict.fromkeys(commits))
+            if len(unique_commits) > 1:
+                print(f"    commits: {unique_commits[0]} -> {unique_commits[-1]}")
+        print()
+
+
 def print_snapshot(snapshot: dict):
-    """print snapshot summary"""
     print("=" * 60)
     print(" SNAPSHOT")
     print(f" ID: {snapshot.get('id', 'unknown')}")
@@ -313,6 +450,8 @@ def main():
         print("  snapshot.py list           # list all snapshots")
         print("  snapshot.py show <id>      # show a specific snapshot")
         print("  snapshot.py compare <id1> <id2>  # compare two snapshots")
+        print("  snapshot.py merge <id1> <id2> ... # combine snapshots")
+        print("  snapshot.py merge --all    # merge all snapshots")
         print("  snapshot.py latest         # show latest snapshot")
         return
 
@@ -376,6 +515,33 @@ def main():
             return
 
         print(compare_snapshots(snap1, snap2))
+
+    elif cmd == "merge":
+        if len(sys.argv) < 3:
+            print("need at least one snapshot id, or --all")
+            return
+
+        if sys.argv[2] == "--all":
+            # merge all snapshots
+            all_snapshots = list_snapshots()
+            if not all_snapshots:
+                print("no snapshots found")
+                return
+            snapshot_ids = [s["id"] for s in all_snapshots]
+        else:
+            # use provided ids
+            snapshot_ids = sys.argv[2:]
+
+        merged = merge_snapshots(snapshot_ids)
+        if "error" in merged:
+            print(f"error: {merged['error']}")
+            return
+
+        # check if this is a merged view or single snapshot
+        if merged.get("type") == "merged":
+            print_merged(merged)
+        else:
+            print_snapshot(merged)
 
     else:
         print(f"unknown command: {cmd}")
