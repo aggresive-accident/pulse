@@ -11,6 +11,7 @@ creates a static HTML page showing:
 
 import json
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -246,7 +247,81 @@ def generate_html() -> str:
     return html
 
 
+def print_compact():
+    """print a compact text-based dashboard"""
+    code_stats = get_code_stats()
+    chain_status = get_chain_status()
+    git_status = get_git_status()
+
+    total = code_stats.get("_total", {})
+    iteration = chain_status.get("iteration", 0)
+    streak = chain_status.get("streak", {}).get("iterations", 0)
+    ideas = len(chain_status.get("ideas", []))
+    completed = len(chain_status.get("completed", []))
+
+    clean = sum(1 for s in git_status.values() if s == "clean")
+    dirty = sum(1 for s in git_status.values() if s == "dirty")
+
+    # one-line summary
+    print(f"PULSE | iter:{iteration} streak:{streak} | {total.get('files', 0)} files {total.get('lines', 0)} lines | {clean}✓ {dirty}* | {ideas} ideas {completed} done")
+
+
+def print_compact_detailed():
+    """print a more detailed compact dashboard"""
+    code_stats = get_code_stats()
+    chain_status = get_chain_status()
+    git_status = get_git_status()
+
+    total = code_stats.get("_total", {})
+
+    print("┌─ PULSE COMPACT ─────────────────────────────┐")
+
+    # chain
+    iteration = chain_status.get("iteration", 0)
+    streak = chain_status.get("streak", {}).get("iterations", 0)
+    ideas = len(chain_status.get("ideas", []))
+    print(f"│ chain: iter {iteration}, streak {streak}, {ideas} ideas")
+
+    # totals
+    print(f"│ code:  {total.get('files', 0)} files, {total.get('lines', 0)} lines")
+
+    # projects (compact)
+    projects = [k for k in code_stats.keys() if not k.startswith("_")]
+    print(f"│ projects: {', '.join(projects)}")
+
+    # git status counts
+    clean = sum(1 for s in git_status.values() if s == "clean")
+    dirty = sum(1 for s in git_status.values() if s == "dirty")
+    dirty_names = [k for k, v in git_status.items() if v == "dirty"]
+
+    print(f"│ git: {clean} clean, {dirty} dirty")
+    if dirty_names:
+        print(f"│   dirty: {', '.join(dirty_names)}")
+
+    print("└──────────────────────────────────────────────┘")
+
+
 def main():
+    if len(sys.argv) > 1:
+        cmd = sys.argv[1]
+
+        if cmd == "--help":
+            print("dashboard - generates pulse dashboard")
+            print()
+            print("usage:")
+            print("  dashboard.py           # generate HTML dashboard")
+            print("  dashboard.py --compact # one-line text summary")
+            print("  dashboard.py --compact-detailed # text dashboard")
+            return
+
+        elif cmd == "--compact":
+            print_compact()
+            return
+
+        elif cmd == "--compact-detailed":
+            print_compact_detailed()
+            return
+
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     html = generate_html()
