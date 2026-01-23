@@ -475,6 +475,74 @@ def print_stats():
             print(f"    {name} ({len(locs)} locations)")
 
 
+def print_stale(days: int = 7, limit: int = 20):
+    """print files not modified in the last N days"""
+    import time
+
+    index = load_index()
+    files = index.get("files", {})
+
+    # build list with age info
+    stale_files = []
+    now = time.time()
+    threshold = days * 86400  # days to seconds
+
+    for path, info in files.items():
+        mtime = info.get("mtime", 0)
+        if mtime == 0:
+            full_path = WORKSPACE / path
+            if full_path.exists():
+                try:
+                    mtime = full_path.stat().st_mtime
+                except:
+                    mtime = 0
+
+        age_seconds = now - mtime if mtime > 0 else float('inf')
+
+        # only include files older than threshold
+        if age_seconds >= threshold:
+            stale_files.append({
+                "path": path,
+                "mtime": mtime,
+                "age": age_seconds,
+                "functions": info.get("functions", 0),
+            })
+
+    # sort by age (oldest first)
+    stale_files.sort(key=lambda x: -x["age"])
+
+    print("=" * 60)
+    print(f" STALE FILES (not modified in {days}+ days)")
+    print("=" * 60)
+    print()
+
+    if not stale_files:
+        print(f"  no files older than {days} days - everything is fresh!")
+        return
+
+    for f in stale_files[:limit]:
+        age = f["age"]
+        if age == float('inf'):
+            age_str = "unknown"
+        else:
+            days_old = int(age / 86400)
+            age_str = f"{days_old}d old"
+
+        funcs = f["functions"]
+        print(f"  {f['path']:<35} {age_str:>12}  ({funcs} funcs)")
+
+    print()
+    print(f"  showing {min(limit, len(stale_files))} of {len(stale_files)} stale files")
+
+    # summary
+    if len(stale_files) > 0:
+        print()
+        print("  these files might need:")
+        print("    - review for relevance")
+        print("    - update or removal")
+        print("    - documentation refresh")
+
+
 def main():
     if len(sys.argv) < 2:
         print_stats()
@@ -494,6 +562,8 @@ def main():
         print("  index.py --age           # show files by age (newest first)")
         print("  index.py --age oldest    # show oldest files first")
         print("  index.py --age newest N  # show N newest files")
+        print("  index.py --stale         # show files not modified in 7+ days")
+        print("  index.py --stale N       # show files not modified in N+ days")
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
         print("  index.py --json          # full index as JSON")
@@ -533,6 +603,15 @@ def main():
                     pass
 
         print_by_age(sort_order, limit)
+
+    elif cmd == "--stale":
+        days = 7
+        if len(sys.argv) > 2:
+            try:
+                days = int(sys.argv[2])
+            except:
+                pass
+        print_stale(days)
 
     elif cmd == "--stats":
         print_stats()
