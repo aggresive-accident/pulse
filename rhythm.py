@@ -456,10 +456,11 @@ def print_histogram(bucket_type: str = "hour", focus: str = None):
                 print(f"    {label}: {bar:<20} {val} ({pct:.1f}%)")
 
 
-def print_timeline(days: int = 14, focus: str = None):
+def print_timeline(days: int = 14, focus: str = None, reverse: bool = False):
     """print commit timeline visualization"""
+    order = "newest first" if reverse else "oldest first"
     print("=" * 60)
-    print(f" COMMIT TIMELINE (last {days} days)")
+    print(f" COMMIT TIMELINE (last {days} days, {order})")
     if focus:
         print(f" focused on: {focus}")
     print("=" * 60)
@@ -511,7 +512,8 @@ def print_timeline(days: int = 14, focus: str = None):
     for i in range(days):
         d = current - timedelta(days=i)
         all_dates.append(d.strftime("%Y-%m-%d"))
-    all_dates.reverse()
+    if not reverse:
+        all_dates.reverse()  # oldest first by default
 
     # intensity characters
     intensity_chars = " ·▪▫▬▰█"
@@ -848,6 +850,7 @@ def main():
         print("  rhythm.py --histogram day    # by day of week")
         print("  rhythm.py --timeline    # commit timeline (14 days)")
         print("  rhythm.py --timeline N  # timeline for N days")
+        print("  rhythm.py --timeline --reverse # newest first")
         print("  rhythm.py --words       # commit message word analysis")
         print("  rhythm.py --words N     # show top N words")
         print("  rhythm.py --insight     # commit message insights")
@@ -879,12 +882,15 @@ def main():
 
     elif cmd == "--timeline":
         days = 14
-        if len(args) > 1:
+        reverse = "--reverse" in sys.argv
+        # filter numeric args
+        num_args = [a for a in args[1:] if a != "--reverse"]
+        if num_args:
             try:
-                days = int(args[1])
+                days = int(num_args[0])
             except:
                 pass
-        print_timeline(days, focus)
+        print_timeline(days, focus, reverse)
 
     elif cmd == "--insight":
         print_insight(focus)

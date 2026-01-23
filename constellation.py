@@ -669,10 +669,11 @@ def export_graph(fmt: str, filepath: Path = None) -> str:
     return str(filepath)
 
 
-def show_timeline(days: int = 7, limit: int = 30):
+def show_timeline(days: int = 7, limit: int = 30, reverse: bool = False):
     """show chronological timeline of commits across all projects"""
+    order = "oldest first" if reverse else "newest first"
     print("=" * 60)
-    print(f" COMMIT TIMELINE (last {days} days)")
+    print(f" COMMIT TIMELINE (last {days} days, {order})")
     print(f" {datetime.now().isoformat(timespec='seconds')}")
     print("=" * 60)
     print()
@@ -720,8 +721,8 @@ def show_timeline(days: int = 7, limit: int = 30):
         print("  no commits found in the last {days} days")
         return
 
-    # sort by timestamp descending (most recent first)
-    all_commits.sort(key=lambda x: -x["timestamp"])
+    # sort by timestamp (descending by default, ascending if reverse)
+    all_commits.sort(key=lambda x: x["timestamp"] if reverse else -x["timestamp"])
 
     # limit
     all_commits = all_commits[:limit]
@@ -1059,18 +1060,21 @@ def main():
     elif cmd == "--timeline":
         days = 7
         limit = 30
-        if len(sys.argv) > 2:
+        reverse = "--reverse" in sys.argv
+        # filter out --reverse from args for numeric parsing
+        args = [a for a in sys.argv[2:] if a != "--reverse"]
+        if len(args) > 0:
             try:
-                days = int(sys.argv[2])
+                days = int(args[0])
             except:
                 pass
-        if len(sys.argv) > 3:
+        if len(args) > 1:
             try:
-                limit = int(sys.argv[3])
+                limit = int(args[1])
             except:
                 pass
         captured_func = show_timeline
-        captured_args = [days, limit]
+        captured_args = [days, limit, reverse]
     else:
         print("constellation - maps project connections")
         print()
@@ -1095,6 +1099,7 @@ def main():
         print("  constellation.py --summary   # compact overview")
         print("  constellation.py --timeline  # chronological commit view")
         print("  constellation.py --timeline <days> [limit] # custom range")
+        print("  constellation.py --timeline --reverse # oldest first")
         print("  constellation.py --output [file] # save output to file (combine with above)")
         print("  constellation.py --all       # everything")
         return
