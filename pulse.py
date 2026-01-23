@@ -696,6 +696,45 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_compact() -> None:
+    """Single-line compact status output."""
+    # gather key metrics
+    chain_file = HOME / ".infinite-chain" / "state.json"
+    iteration = 0
+    streak = 0
+    ideas = 0
+
+    if chain_file.exists():
+        try:
+            state = json.loads(chain_file.read_text())
+            iteration = state.get("iteration", 0)
+            streak = state.get("streak", {}).get("iterations", 0)
+            ideas = len(state.get("ideas", []))
+        except:
+            pass
+
+    # code stats
+    stats = get_code_stats()
+    total_lines = sum(s.get("lines", 0) for s in stats.values())
+    total_files = sum(s.get("files", 0) for s in stats.values())
+
+    # git status
+    clean = 0
+    dirty = 0
+    for project in WORKSPACE.iterdir():
+        if project.is_dir() and not project.name.startswith("."):
+            if (project / ".git").exists():
+                status = check_git_status(project)
+                if status.get("status") == "clean":
+                    clean += 1
+                elif status.get("status") == "dirty":
+                    dirty += 1
+
+    # format compact output
+    time_str = datetime.now().strftime("%H:%M")
+    print(f"[{time_str}] i{iteration} s{streak} | {len(stats)}p {total_files}f {total_lines}L | git:{clean}✓{dirty}✗ | q{ideas}")
+
+
 def main() -> None:
     """Run all pulse checks."""
     flags = sys.argv[1:]
@@ -742,6 +781,11 @@ def main() -> None:
     # Narrative mode
     if "--narrative" in flags:
         pulse_narrative()
+        return
+
+    # Compact single-line output
+    if "--compact" in flags:
+        pulse_compact()
         return
 
     print("pulse - checking environment heartbeat")
