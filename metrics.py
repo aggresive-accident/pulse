@@ -176,6 +176,100 @@ def print_metrics():
     print(f"  complexity: {totals['complexity_score']}")
 
 
+def make_sparkline(values: list, width: int = 20) -> str:
+    """generate a sparkline from values"""
+    if not values:
+        return ""
+
+    # sparkline characters (8 levels)
+    chars = "▁▂▃▄▅▆▇█"
+
+    # normalize to range
+    min_val = min(values)
+    max_val = max(values)
+    val_range = max_val - min_val
+
+    if val_range == 0:
+        # all same value
+        return chars[4] * min(len(values), width)
+
+    # sample if too many values
+    if len(values) > width:
+        step = len(values) / width
+        sampled = [values[int(i * step)] for i in range(width)]
+    else:
+        sampled = values
+
+    # map to characters
+    result = ""
+    for val in sampled:
+        normalized = (val - min_val) / val_range
+        char_idx = min(int(normalized * len(chars)), len(chars) - 1)
+        result += chars[char_idx]
+
+    return result
+
+
+def print_sparklines():
+    """print sparkline visualization of metrics history"""
+    history = load_history()
+
+    print("=" * 60)
+    print(" METRICS SPARKLINES")
+    print("=" * 60)
+    print()
+
+    if len(history) < 2:
+        print("  need at least 2 snapshots for sparklines")
+        print("  run: metrics.py --snapshot")
+        return
+
+    # extract time series for each metric
+    metrics_series = {
+        "files": [],
+        "lines": [],
+        "functions": [],
+        "classes": [],
+        "complexity": [],
+    }
+
+    for entry in history:
+        totals = entry.get("totals", {})
+        metrics_series["files"].append(totals.get("files", 0))
+        metrics_series["lines"].append(totals.get("lines", 0))
+        metrics_series["functions"].append(totals.get("functions", 0))
+        metrics_series["classes"].append(totals.get("classes", 0))
+        metrics_series["complexity"].append(totals.get("complexity_score", 0))
+
+    # print sparklines
+    print(f"  snapshots: {len(history)}")
+    print(f"  period: {history[0]['timestamp'][:10]} to {history[-1]['timestamp'][:10]}")
+    print()
+
+    for metric, values in metrics_series.items():
+        if not values:
+            continue
+
+        sparkline = make_sparkline(values, width=30)
+        first = values[0]
+        last = values[-1]
+        change = last - first
+        sign = "+" if change >= 0 else ""
+
+        # color the change
+        if change > 0:
+            change_str = f"\033[92m{sign}{change}\033[0m"
+        elif change < 0:
+            change_str = f"\033[91m{change}\033[0m"
+        else:
+            change_str = "0"
+
+        print(f"  {metric:12} {sparkline} {last:>6} ({change_str})")
+
+    print()
+    print("  ▁ = low, █ = high (relative to metric's range)")
+
+
 def print_trend():
     """print metrics trend over time"""
     history = load_history()
@@ -276,6 +370,7 @@ def main():
         print("  metrics.py           # show current metrics")
         print("  metrics.py --snapshot # save snapshot")
         print("  metrics.py --trend   # show trend over time")
+        print("  metrics.py --sparkline # inline mini-charts")
         print("  metrics.py --watch   # continuous monitoring")
         print("  metrics.py --watch <sec> # custom interval")
         print("  metrics.py --json    # JSON output")
@@ -297,6 +392,9 @@ def main():
 
     elif cmd == "--trend":
         print_trend()
+
+    elif cmd == "--sparkline":
+        print_sparklines()
 
     elif cmd == "--json":
         metrics = collect_all_metrics()
