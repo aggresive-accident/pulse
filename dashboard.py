@@ -20,7 +20,7 @@ WORKSPACE = HOME / "workspace"
 OUTPUT_FILE = HOME / "outputs" / "dashboard.html"
 
 
-def get_code_stats() -> dict:
+def get_code_stats(filter_project: str = None) -> dict:
     """collect code statistics"""
     stats = {}
     total_lines = 0
@@ -30,6 +30,8 @@ def get_code_stats() -> dict:
         if not project_path.is_dir():
             continue
         if project_path.name.startswith("."):
+            continue
+        if filter_project and project_path.name != filter_project:
             continue
 
         py_files = list(project_path.glob("**/*.py"))
@@ -66,7 +68,7 @@ def get_chain_status() -> dict:
         return {}
 
 
-def get_git_status() -> dict:
+def get_git_status(filter_project: str = None) -> dict:
     """get git status for all projects"""
     statuses = {}
 
@@ -74,6 +76,8 @@ def get_git_status() -> dict:
         if not project_path.is_dir():
             continue
         if project_path.name.startswith("."):
+            continue
+        if filter_project and project_path.name != filter_project:
             continue
         if not (project_path / ".git").exists():
             continue
@@ -97,19 +101,20 @@ def get_git_status() -> dict:
     return statuses
 
 
-def generate_html() -> str:
+def generate_html(filter_project: str = None) -> str:
     """generate the dashboard HTML"""
-    code_stats = get_code_stats()
+    code_stats = get_code_stats(filter_project)
     chain_status = get_chain_status()
-    git_status = get_git_status()
+    git_status = get_git_status(filter_project)
 
     timestamp = datetime.now().isoformat(timespec="seconds")
+    project_title = f" - {filter_project}" if filter_project else ""
 
     # build HTML
     html = f"""<!DOCTYPE html>
 <html>
 <head>
-    <title>pulse dashboard</title>
+    <title>pulse dashboard{project_title}</title>
     <style>
         body {{
             font-family: monospace;
@@ -162,7 +167,7 @@ def generate_html() -> str:
     </style>
 </head>
 <body>
-    <h1>pulse dashboard</h1>
+    <h1>pulse dashboard{project_title}</h1>
     <p>generated: {timestamp}</p>
 
     <div class="section">
@@ -302,14 +307,27 @@ def print_compact_detailed():
 
 
 def main():
-    if len(sys.argv) > 1:
-        cmd = sys.argv[1]
+    # parse --project flag
+    filter_project = None
+    args = sys.argv[1:]
+    if "--project" in args:
+        idx = args.index("--project")
+        if idx + 1 < len(args):
+            filter_project = args[idx + 1]
+            args = args[:idx] + args[idx+2:]
+        else:
+            print("--project requires a project name")
+            return
+
+    if len(args) > 0:
+        cmd = args[0]
 
         if cmd == "--help":
             print("dashboard - generates pulse dashboard")
             print()
             print("usage:")
             print("  dashboard.py           # generate HTML dashboard")
+            print("  dashboard.py --project <name> # filter to single project")
             print("  dashboard.py --compact # one-line text summary")
             print("  dashboard.py --compact-detailed # text dashboard")
             return
@@ -324,11 +342,19 @@ def main():
 
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-    html = generate_html()
-    OUTPUT_FILE.write_text(html)
+    # set output filename based on filter
+    if filter_project:
+        output_path = OUTPUT_FILE.parent / f"dashboard-{filter_project}.html"
+    else:
+        output_path = OUTPUT_FILE
 
-    print(f"dashboard generated: {OUTPUT_FILE}")
-    print(f"open with: xdg-open {OUTPUT_FILE}")
+    html = generate_html(filter_project)
+    output_path.write_text(html)
+
+    print(f"dashboard generated: {output_path}")
+    if filter_project:
+        print(f"filtered to project: {filter_project}")
+    print(f"open with: xdg-open {output_path}")
 
 
 if __name__ == "__main__":
