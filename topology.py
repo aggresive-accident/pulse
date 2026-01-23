@@ -94,7 +94,7 @@ def collect_topology() -> dict:
     return topology
 
 
-def print_3d_view():
+def print_3d_view(max_depth: int = None):
     """print a 3D-like ASCII visualization"""
     topology = collect_topology()
     projects = list(topology["projects"].keys())
@@ -105,6 +105,8 @@ def print_3d_view():
 
     print("=" * 60)
     print(" TOPOLOGY - 3D View")
+    if max_depth:
+        print(f" (depth limited to {max_depth})")
     print("=" * 60)
     print()
 
@@ -121,6 +123,12 @@ def print_3d_view():
     for i in range(0, len(sorted_projects), layer_size):
         layer = sorted_projects[i:i+layer_size]
         layers.append(layer)
+
+    # limit depth if specified
+    if max_depth and max_depth < len(layers):
+        layers = layers[:max_depth]
+        print(f"  (showing {max_depth} of {len(sorted_projects) // layer_size + 1} layers)")
+        print()
 
     # draw layers (back to front)
     depth = 0
@@ -373,8 +381,20 @@ def main():
         USE_COLOR = True
         sys.argv.remove("--color")
 
+    # check for depth flag
+    max_depth = None
+    if "--depth" in sys.argv:
+        idx = sys.argv.index("--depth")
+        if idx + 1 < len(sys.argv):
+            try:
+                max_depth = int(sys.argv[idx + 1])
+                sys.argv.pop(idx + 1)
+            except:
+                pass
+        sys.argv.remove("--depth")
+
     if len(sys.argv) < 2:
-        print_3d_view()
+        print_3d_view(max_depth)
         return
 
     cmd = sys.argv[1]
@@ -384,6 +404,7 @@ def main():
         print()
         print("usage:")
         print("  topology.py          # 3D layered view")
+        print("  topology.py --depth N # limit to N layers")
         print("  topology.py --radial # radial/circular view")
         print("  topology.py --matrix # connection matrix")
         print("  topology.py --validate # check dependencies")
