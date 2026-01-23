@@ -310,6 +310,7 @@ def main():
         print("  health.py --verbose # detailed output")
         print("  health.py --json   # JSON output")
         print("  health.py --quick  # quick summary")
+        print("  health.py --summary # one-line status")
         return
 
     elif cmd == "--verbose":
@@ -357,6 +358,52 @@ def main():
             print(f"~ {ok} ok, {warn} warn")
         else:
             print(f"✓ {ok} ok - all healthy")
+
+    elif cmd == "--summary":
+        # one-line summary with key stats
+        results = run_all_checks()
+
+        # extract key values
+        repos = 0
+        files = 0
+        chain_iter = 0
+        ideas = 0
+
+        for cat in results:
+            for check in cat["checks"]:
+                val = str(check.get("value", ""))
+                check_name = check["check"].lower()
+
+                if "git repos" in check_name:
+                    try:
+                        repos = int(val.split()[0])
+                    except:
+                        pass
+                elif "python files" in check_name:
+                    try:
+                        files = int(val.split()[0])
+                    except:
+                        pass
+                elif check_name == "chain iteration":
+                    try:
+                        chain_iter = int(val)
+                    except:
+                        pass
+                elif "ideas queue" in check_name:
+                    try:
+                        ideas = int(val.split()[0])
+                    except:
+                        pass
+
+        ok = sum(1 for cat in results for c in cat["checks"] if c["status"] == "ok")
+        fail = sum(1 for cat in results for c in cat["checks"] if c["status"] == "fail")
+
+        if fail > 0:
+            status = "WARN"
+        else:
+            status = "OK"
+
+        print(f"{status}: {repos} repos | {files} files | iteration {chain_iter} | {ideas} ideas")
 
     else:
         print(f"unknown command: {cmd}")
