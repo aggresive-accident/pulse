@@ -9,6 +9,7 @@ the heartbeat of creation
 
 import json
 import os
+import random
 import subprocess
 import sys
 from collections import defaultdict
@@ -17,6 +18,16 @@ from pathlib import Path
 
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
+
+
+def get_project_names() -> list:
+    """get list of project names in workspace"""
+    projects = []
+    for project_dir in WORKSPACE.iterdir():
+        if project_dir.is_dir() and not project_dir.name.startswith("."):
+            if (project_dir / ".git").exists():  # only git repos
+                projects.append(project_dir.name)
+    return sorted(projects)
 
 
 def get_file_mtimes(focus_project: str = None) -> list:
@@ -795,9 +806,20 @@ def print_contributors(focus: str = None):
 
 
 def main():
-    # parse --focus flag first
+    # parse --focus and --random flags first
     focus = None
     args = sys.argv[1:]
+
+    # handle --random flag
+    if "--random" in args:
+        projects = get_project_names()
+        if projects:
+            focus = random.choice(projects)
+            print(f"randomly selected: {focus}")
+            print()
+        args.remove("--random")
+
+    # handle --focus flag (overrides --random)
     if "--focus" in args:
         idx = args.index("--focus")
         if idx + 1 < len(args):
@@ -819,6 +841,7 @@ def main():
         print("usage:")
         print("  rhythm.py               # rhythm analysis")
         print("  rhythm.py --focus <project> # filter to specific project")
+        print("  rhythm.py --random      # pick a random project")
         print("  rhythm.py --histogram   # hourly histogram")
         print("  rhythm.py --histogram hour   # by hour")
         print("  rhythm.py --histogram minute # by 10-min bucket")
@@ -832,8 +855,8 @@ def main():
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
         print()
-        print("  --focus can be combined with any command:")
-        print("  rhythm.py --focus pulse --insight")
+        print("  --focus and --random can be combined with any command:")
+        print("  rhythm.py --random --insight")
         return
 
     elif cmd == "--histogram":
