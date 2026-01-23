@@ -543,6 +543,99 @@ def print_stale(days: int = 7, limit: int = 20):
         print("    - documentation refresh")
 
 
+def print_changes(hours: int = 24, show_all: bool = False):
+    """print files modified within the time window"""
+    import time
+    import os
+
+    print("=" * 60)
+    print(f" RECENT CHANGES (last {hours} hours)")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    now = time.time()
+    threshold = hours * 3600  # hours to seconds
+
+    changes = []
+
+    # scan workspace for recent changes
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                stat = py_file.stat()
+                mtime = stat.st_mtime
+                age = now - mtime
+                size = stat.st_size
+
+                if show_all or age <= threshold:
+                    changes.append({
+                        "path": f"{project_dir.name}/{py_file.name}",
+                        "mtime": mtime,
+                        "age": age,
+                        "size": size,
+                    })
+            except:
+                pass
+
+    if not changes:
+        print(f"  no changes in the last {hours} hours")
+        return
+
+    # sort by most recent first
+    changes.sort(key=lambda x: x["age"])
+
+    # group by time bucket
+    buckets = {
+        "< 1 hour": [],
+        "1-6 hours": [],
+        "6-24 hours": [],
+        "> 24 hours": [],
+    }
+
+    for f in changes:
+        age_h = f["age"] / 3600
+        if age_h < 1:
+            buckets["< 1 hour"].append(f)
+        elif age_h < 6:
+            buckets["1-6 hours"].append(f)
+        elif age_h < 24:
+            buckets["6-24 hours"].append(f)
+        else:
+            buckets["> 24 hours"].append(f)
+
+    # display by bucket
+    for bucket_name, files in buckets.items():
+        if not files:
+            continue
+
+        print(f"  {bucket_name}:")
+        for f in files[:10]:  # limit per bucket
+            age = f["age"]
+            if age < 60:
+                age_str = f"{int(age)}s"
+            elif age < 3600:
+                age_str = f"{int(age/60)}m"
+            else:
+                age_str = f"{age/3600:.1f}h"
+
+            size_str = f"{f['size']:,}b"
+            print(f"    {f['path']:<35} {age_str:>8} ago  ({size_str})")
+
+        if len(files) > 10:
+            print(f"    ... and {len(files) - 10} more")
+        print()
+
+    # summary
+    total = len(changes)
+    recent = len(buckets["< 1 hour"]) + len(buckets["1-6 hours"])
+    print("-" * 60)
+    print(f"  total: {total} files | recent (< 6h): {recent}")
+
+
 def main():
     if len(sys.argv) < 2:
         print_stats()
@@ -564,6 +657,9 @@ def main():
         print("  index.py --age newest N  # show N newest files")
         print("  index.py --stale         # show files not modified in 7+ days")
         print("  index.py --stale N       # show files not modified in N+ days")
+        print("  index.py --changes       # show recently changed files (24h)")
+        print("  index.py --changes N     # show changes in last N hours")
+        print("  index.py --changes --all # show all files grouped by recency")
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
         print("  index.py --json          # full index as JSON")
@@ -612,6 +708,17 @@ def main():
             except:
                 pass
         print_stale(days)
+
+    elif cmd == "--changes":
+        hours = 24
+        show_all = "--all" in sys.argv
+        for arg in sys.argv[2:]:
+            if arg != "--all":
+                try:
+                    hours = int(arg)
+                except:
+                    pass
+        print_changes(hours, show_all)
 
     elif cmd == "--stats":
         print_stats()
