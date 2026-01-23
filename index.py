@@ -552,6 +552,125 @@ def print_stale(days: int = 7, limit: int = 20):
         print("    - documentation refresh")
 
 
+def analyze_cross_project() -> dict:
+    """analyze shared code across projects"""
+    index = load_index()
+
+    analysis = {
+        "shared_functions": [],  # functions with same name in multiple projects
+        "shared_imports": [],    # imports used across multiple projects
+        "similar_files": [],     # files with similar structure
+    }
+
+    # find functions that appear in multiple projects
+    for func_name, locations in index.get("functions", {}).items():
+        projects = set()
+        for loc in locations:
+            project = loc["file"].split("/")[0]
+            projects.add(project)
+
+        if len(projects) > 1:
+            analysis["shared_functions"].append({
+                "name": func_name,
+                "projects": sorted(projects),
+                "locations": locations,
+            })
+
+    # find imports used across multiple projects
+    for imp_name, files in index.get("imports", {}).items():
+        projects = set()
+        for f in files:
+            project = f.split("/")[0]
+            projects.add(project)
+
+        if len(projects) > 1:
+            analysis["shared_imports"].append({
+                "name": imp_name,
+                "projects": sorted(projects),
+                "file_count": len(files),
+            })
+
+    # find files with similar names across projects
+    file_names = {}
+    for filepath in index.get("files", {}).keys():
+        project, filename = filepath.split("/", 1)
+        if filename not in file_names:
+            file_names[filename] = []
+        file_names[filename].append(project)
+
+    for filename, projects in file_names.items():
+        if len(projects) > 1:
+            analysis["similar_files"].append({
+                "name": filename,
+                "projects": sorted(projects),
+            })
+
+    # sort by number of projects
+    analysis["shared_functions"].sort(key=lambda x: -len(x["projects"]))
+    analysis["shared_imports"].sort(key=lambda x: -len(x["projects"]))
+    analysis["similar_files"].sort(key=lambda x: -len(x["projects"]))
+
+    return analysis
+
+
+def print_cross_project():
+    """print cross-project analysis"""
+    analysis = analyze_cross_project()
+
+    print("=" * 60)
+    print(" CROSS-PROJECT LINKS")
+    print(" shared code and patterns across projects")
+    print("=" * 60)
+    print()
+
+    # shared functions
+    if analysis["shared_functions"]:
+        print("SHARED FUNCTIONS (same name in multiple projects):")
+        for func in analysis["shared_functions"][:10]:
+            projects = ", ".join(func["projects"])
+            print(f"  {func['name']} -> [{projects}]")
+            for loc in func["locations"][:3]:
+                print(f"    {loc['file']}:{loc['line']}")
+        if len(analysis["shared_functions"]) > 10:
+            print(f"  ... and {len(analysis['shared_functions']) - 10} more")
+        print()
+    else:
+        print("SHARED FUNCTIONS: none found")
+        print()
+
+    # shared imports
+    if analysis["shared_imports"]:
+        print("SHARED IMPORTS (used across projects):")
+        for imp in analysis["shared_imports"][:15]:
+            projects = ", ".join(imp["projects"])
+            print(f"  {imp['name']:<15} -> [{projects}] ({imp['file_count']} files)")
+        if len(analysis["shared_imports"]) > 15:
+            print(f"  ... and {len(analysis['shared_imports']) - 15} more")
+        print()
+    else:
+        print("SHARED IMPORTS: none found")
+        print()
+
+    # similar files
+    if analysis["similar_files"]:
+        print("SIMILAR FILE NAMES (across projects):")
+        for f in analysis["similar_files"][:10]:
+            projects = ", ".join(f["projects"])
+            print(f"  {f['name']:<20} -> [{projects}]")
+        if len(analysis["similar_files"]) > 10:
+            print(f"  ... and {len(analysis['similar_files']) - 10} more")
+        print()
+    else:
+        print("SIMILAR FILES: none found")
+        print()
+
+    # summary
+    print("-" * 60)
+    print(f"  shared functions: {len(analysis['shared_functions'])}")
+    print(f"  shared imports:   {len(analysis['shared_imports'])}")
+    print(f"  similar files:    {len(analysis['similar_files'])}")
+
+
 def print_changes(hours: int = 24, show_all: bool = False):
     """print files modified within the time window"""
     import time
@@ -694,6 +813,8 @@ def main():
         print("  index.py --changes       # show recently changed files (24h)")
         print("  index.py --changes N     # show changes in last N hours")
         print("  index.py --changes --all # show all files grouped by recency")
+        print("  index.py --links         # show cross-project shared code")
+        print("  index.py --links --json  # cross-project analysis as JSON")
         print("  index.py --rebuild       # rebuild index")
         print("  index.py --stats         # show statistics")
         print("  index.py --stats --json  # stats as JSON")
@@ -757,6 +878,17 @@ def main():
                 except:
                     pass
         print_changes(hours, show_all)
+
+    elif cmd == "--links":
+        if output_json:
+            analysis = analyze_cross_project()
+            output = {
+                "timestamp": datetime.now().isoformat(),
+                "analysis": analysis,
+            }
+            print(json.dumps(output, indent=2))
+        else:
+            print_cross_project()
 
     elif cmd == "--stats":
         print_stats(compact=compact_mode)
