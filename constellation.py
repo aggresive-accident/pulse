@@ -605,6 +605,70 @@ def show_live_display(interval: int = 5):
         print("\n\nlive mode ended")
 
 
+def generate_dot() -> str:
+    """generate DOT format for graphviz"""
+    lines = []
+    lines.append("digraph constellation {")
+    lines.append("  rankdir=LR;")
+    lines.append("  node [shape=box, style=rounded];")
+    lines.append("")
+
+    # nodes
+    for name in PROJECTS:
+        lines.append(f'  {name} [label="{name}"];')
+    lines.append("")
+
+    # edges based on shared themes
+    for name, info in PROJECTS.items():
+        for theme in info["themes"]:
+            for other_name, other_info in PROJECTS.items():
+                if other_name != name and theme in other_info["themes"]:
+                    lines.append(f'  {name} -> {other_name} [label="{theme}", style=dotted];')
+                    break
+
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def generate_mermaid() -> str:
+    """generate Mermaid format"""
+    lines = []
+    lines.append("graph LR")
+
+    for name in PROJECTS:
+        lines.append(f"  {name}[{name}]")
+
+    for name, info in PROJECTS.items():
+        for theme in info["themes"]:
+            for other_name, other_info in PROJECTS.items():
+                if other_name != name and theme in other_info["themes"]:
+                    lines.append(f"  {name} -.{theme}.- {other_name}")
+                    break
+
+    return "\n".join(lines)
+
+
+def export_graph(fmt: str, filepath: Path = None) -> str:
+    """export graph in specified format to file or return content"""
+    if fmt == "dot":
+        content = generate_dot()
+        ext = ".dot"
+    elif fmt == "mermaid":
+        content = generate_mermaid()
+        ext = ".md"
+    else:
+        return f"unknown format: {fmt}"
+
+    if filepath is None:
+        # default to outputs directory
+        output_dir = HOME / "outputs"
+        output_dir.mkdir(exist_ok=True)
+        filepath = output_dir / f"constellation{ext}"
+
+    filepath.write_text(content)
+    return str(filepath)
+
+
 def main():
     if len(sys.argv) < 2:
         print("constellation - the network of projects")
@@ -631,34 +695,28 @@ def main():
     elif cmd == "--git-connections":
         show_git_connections()
     elif cmd == "--dot":
-        # output DOT format for graphviz
-        print("digraph constellation {")
-        print("  rankdir=LR;")
-        print("  node [shape=box, style=rounded];")
-        print()
-        # nodes
-        for name in PROJECTS:
-            print(f'  {name} [label="{name}"];')
-        print()
-        # edges based on shared themes
-        for name, info in PROJECTS.items():
-            for theme in info["themes"]:
-                for other_name, other_info in PROJECTS.items():
-                    if other_name != name and theme in other_info["themes"]:
-                        print(f'  {name} -> {other_name} [label="{theme}", style=dotted];')
-                        break  # only one edge per shared theme
-        print("}")
+        print(generate_dot())
     elif cmd == "--mermaid":
-        # output Mermaid format
-        print("graph LR")
-        for name in PROJECTS:
-            print(f"  {name}[{name}]")
-        for name, info in PROJECTS.items():
-            for theme in info["themes"]:
-                for other_name, other_info in PROJECTS.items():
-                    if other_name != name and theme in other_info["themes"]:
-                        print(f"  {name} -.{theme}.- {other_name}")
-                        break
+        print(generate_mermaid())
+    elif cmd == "--export":
+        if len(sys.argv) < 3:
+            print("need format: dot or mermaid")
+            print("usage: constellation.py --export dot [output.dot]")
+            print("       constellation.py --export mermaid [output.md]")
+            return
+
+        fmt = sys.argv[2]
+        if fmt not in ("dot", "mermaid"):
+            print(f"unknown format: {fmt}")
+            print("available: dot, mermaid")
+            return
+
+        filepath = None
+        if len(sys.argv) > 3:
+            filepath = Path(sys.argv[3])
+
+        result = export_graph(fmt, filepath)
+        print(f"exported to: {result}")
     elif cmd == "--all":
         show_graph()
         print("-" * 40)
@@ -705,6 +763,8 @@ def main():
         print("  constellation.py --git-connections # commit cross-refs")
         print("  constellation.py --dot       # DOT format (graphviz)")
         print("  constellation.py --mermaid   # Mermaid format")
+        print("  constellation.py --export dot [file]    # export DOT to file")
+        print("  constellation.py --export mermaid [file] # export Mermaid to file")
         print("  constellation.py --suggest   # integration ideas")
         print("  constellation.py --check     # verify all projects")
         print("  constellation.py --live      # live updating display")
