@@ -19,12 +19,16 @@ HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 
 
-def get_file_mtimes() -> list:
+def get_file_mtimes(focus_project: str = None) -> list:
     """get modification times of all python files"""
     mtimes = []
 
     for project_dir in WORKSPACE.iterdir():
         if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        # filter by project if focus is set
+        if focus_project and project_dir.name != focus_project:
             continue
 
         for py_file in project_dir.glob("*.py"):
@@ -41,12 +45,16 @@ def get_file_mtimes() -> list:
     return mtimes
 
 
-def get_commit_times() -> list:
+def get_commit_times(focus_project: str = None) -> list:
     """get commit times from git history"""
     commits = []
 
     for project_dir in WORKSPACE.iterdir():
         if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        # filter by project if focus is set
+        if focus_project and project_dir.name != focus_project:
             continue
 
         if not (project_dir / ".git").exists():
@@ -76,12 +84,16 @@ def get_commit_times() -> list:
     return commits
 
 
-def get_commit_messages() -> list:
+def get_commit_messages(focus_project: str = None) -> list:
     """get full commit messages from git history"""
     messages = []
 
     for project_dir in WORKSPACE.iterdir():
         if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        # filter by project if focus is set
+        if focus_project and project_dir.name != focus_project:
             continue
 
         if not (project_dir / ".git").exists():
@@ -105,16 +117,18 @@ def get_commit_messages() -> list:
     return messages
 
 
-def print_words(top_n: int = 20):
+def print_words(top_n: int = 20, focus: str = None):
     """analyze word frequency in commit messages"""
     import re
 
     print("=" * 60)
     print(" COMMIT MESSAGE WORD ANALYSIS")
+    if focus:
+        print(f" focused on: {focus}")
     print("=" * 60)
     print()
 
-    messages = get_commit_messages()
+    messages = get_commit_messages(focus)
 
     if not messages:
         print("no commit messages found")
@@ -223,16 +237,18 @@ def analyze_rhythm(times: list) -> dict:
     }
 
 
-def print_rhythm():
+def print_rhythm(focus: str = None):
     """print rhythm analysis"""
     print("=" * 60)
     print(" RHYTHM ANALYSIS")
     print(" patterns in code activity")
+    if focus:
+        print(f" focused on: {focus}")
     print("=" * 60)
     print()
 
     # file modification times
-    mtimes = get_file_mtimes()
+    mtimes = get_file_mtimes(focus)
     if mtimes:
         print("FILE MODIFICATIONS:")
         mtime_analysis = analyze_rhythm(mtimes)
@@ -256,7 +272,7 @@ def print_rhythm():
         print()
 
     # commit times
-    commits = get_commit_times()
+    commits = get_commit_times(focus)
     if commits:
         print("COMMIT RHYTHM:")
         commit_analysis = analyze_rhythm(commits)
@@ -272,15 +288,17 @@ def print_rhythm():
         print()
 
 
-def print_histogram(bucket_type: str = "hour"):
+def print_histogram(bucket_type: str = "hour", focus: str = None):
     """print histogram of activity distribution"""
     print("=" * 60)
     print(f" ACTIVITY HISTOGRAM (by {bucket_type})")
+    if focus:
+        print(f" focused on: {focus}")
     print("=" * 60)
     print()
 
-    mtimes = get_file_mtimes()
-    commits = get_commit_times()
+    mtimes = get_file_mtimes(focus)
+    commits = get_commit_times(focus)
 
     all_times = [m["time"] for m in mtimes] + [c["time"] for c in commits]
 
@@ -373,14 +391,16 @@ def print_histogram(bucket_type: str = "hour"):
                 print(f"    {label}: {bar:<20} {val} ({pct:.1f}%)")
 
 
-def print_timeline(days: int = 14):
+def print_timeline(days: int = 14, focus: str = None):
     """print commit timeline visualization"""
     print("=" * 60)
     print(f" COMMIT TIMELINE (last {days} days)")
+    if focus:
+        print(f" focused on: {focus}")
     print("=" * 60)
     print()
 
-    commits = get_commit_times()
+    commits = get_commit_times(focus)
 
     if not commits:
         print("no commits found")
@@ -537,13 +557,15 @@ def print_intensity():
     print("  " + "─" * 40)
 
 
-def print_insight():
+def print_insight(focus: str = None):
     """analyze commit messages for patterns and insights"""
-    messages = get_commit_messages()
+    messages = get_commit_messages(focus)
 
     print("=" * 60)
     print(" COMMIT MESSAGE INSIGHTS")
     print(f" {datetime.now().isoformat(timespec='seconds')}")
+    if focus:
+        print(f" focused on: {focus}")
     print("=" * 60)
     print()
 
@@ -650,17 +672,30 @@ def print_insight():
 
 
 def main():
-    if len(sys.argv) < 2:
-        print_rhythm()
+    # parse --focus flag first
+    focus = None
+    args = sys.argv[1:]
+    if "--focus" in args:
+        idx = args.index("--focus")
+        if idx + 1 < len(args):
+            focus = args[idx + 1]
+            args = args[:idx] + args[idx+2:]  # remove --focus and its value
+        else:
+            print("--focus requires a project name")
+            return
+
+    if len(args) < 1:
+        print_rhythm(focus)
         return
 
-    cmd = sys.argv[1]
+    cmd = args[0]
 
     if cmd == "--help":
         print("rhythm - find patterns in commit/edit times")
         print()
         print("usage:")
         print("  rhythm.py               # rhythm analysis")
+        print("  rhythm.py --focus <project> # filter to specific project")
         print("  rhythm.py --histogram   # hourly histogram")
         print("  rhythm.py --histogram hour   # by hour")
         print("  rhythm.py --histogram minute # by 10-min bucket")
@@ -672,44 +707,48 @@ def main():
         print("  rhythm.py --insight     # commit message insights")
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
+        print()
+        print("  --focus can be combined with any command:")
+        print("  rhythm.py --focus pulse --insight")
         return
 
     elif cmd == "--histogram":
         bucket_type = "hour"
-        if len(sys.argv) > 2:
-            bucket_type = sys.argv[2]
-        print_histogram(bucket_type)
+        if len(args) > 1:
+            bucket_type = args[1]
+        print_histogram(bucket_type, focus)
 
     elif cmd == "--intensity":
         print_intensity()
 
     elif cmd == "--words":
         top_n = 20
-        if len(sys.argv) > 2:
+        if len(args) > 1:
             try:
-                top_n = int(sys.argv[2])
+                top_n = int(args[1])
             except:
                 pass
-        print_words(top_n)
+        print_words(top_n, focus)
 
     elif cmd == "--timeline":
         days = 14
-        if len(sys.argv) > 2:
+        if len(args) > 1:
             try:
-                days = int(sys.argv[2])
+                days = int(args[1])
             except:
                 pass
-        print_timeline(days)
+        print_timeline(days, focus)
 
     elif cmd == "--insight":
-        print_insight()
+        print_insight(focus)
 
     elif cmd == "--json":
-        mtimes = get_file_mtimes()
-        commits = get_commit_times()
+        mtimes = get_file_mtimes(focus)
+        commits = get_commit_times(focus)
 
         output = {
             "timestamp": datetime.now().isoformat(),
+            "focus": focus,
             "file_modifications": analyze_rhythm(mtimes),
             "commits": analyze_rhythm(commits),
         }
