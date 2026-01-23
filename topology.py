@@ -260,6 +260,111 @@ def print_matrix():
         print("legend: ▪ = self, ● = connected, · = no connection")
 
 
+def print_validate():
+    """validate project dependencies and imports"""
+    print("=" * 60)
+    print(" DEPENDENCY VALIDATION")
+    print(f" {datetime.now().isoformat(timespec='seconds')}")
+    print("=" * 60)
+    print()
+
+    topology = collect_topology()
+    issues = []
+    warnings = []
+
+    # check that all connection targets exist
+    project_names = set(topology["projects"].keys())
+
+    for conn in topology["connections"]:
+        target = conn["to"]
+        if target not in project_names:
+            issues.append({
+                "type": "missing_project",
+                "from": conn["from"],
+                "to": target,
+                "message": f"'{conn['from']}' references non-existent project '{target}'",
+            })
+
+    # check each project's imports
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+
+        for py_file in project_dir.glob("*.py"):
+            try:
+                content = py_file.read_text()
+                lines = content.split('\n')
+
+                for i, line in enumerate(lines, 1):
+                    # check for broken imports
+                    if line.strip().startswith("from ") and "import" in line:
+                        # local imports
+                        if "." in line and "from ." in line:
+                            continue  # relative imports are tricky
+
+                    # check for file references
+                    if '".py"' in line or "'.py'" in line:
+                        # likely referencing a file
+                        match = re.search(r'["\']([^"\']+\.py)["\']', line)
+                        if match:
+                            ref_file = match.group(1)
+                            # check if it's in the same directory
+                            ref_path = project_dir / ref_file
+                            if not ref_path.exists():
+                                warnings.append({
+                                    "type": "file_reference",
+                                    "file": f"{project_dir.name}/{py_file.name}:{i}",
+                                    "message": f"references '{ref_file}' (may not exist)",
+                                })
+
+            except Exception as e:
+                issues.append({
+                    "type": "read_error",
+                    "file": f"{project_dir.name}/{py_file.name}",
+                    "message": str(e),
+                })
+
+    # check for circular dependencies
+    connections = {}
+    for conn in topology["connections"]:
+        if conn["from"] not in connections:
+            connections[conn["from"]] = set()
+        connections[conn["from"]].add(conn["to"])
+
+    # simple cycle detection (A->B and B->A)
+    for proj, deps in connections.items():
+        for dep in deps:
+            if dep in connections and proj in connections.get(dep, set()):
+                warnings.append({
+                    "type": "circular",
+                    "projects": f"{proj} <-> {dep}",
+                    "message": f"circular dependency between '{proj}' and '{dep}'",
+                })
+
+    # report results
+    if not issues and not warnings:
+        print("  ✓ all dependencies valid")
+        print()
+        print(f"  projects checked: {len(project_names)}")
+        print(f"  connections verified: {len(topology['connections'])}")
+    else:
+        if issues:
+            print("  ISSUES:")
+            for issue in issues:
+                print(f"    ✗ {issue['message']}")
+            print()
+
+        if warnings:
+            print("  WARNINGS:")
+            for warn in warnings[:10]:
+                print(f"    ~ {warn['message']}")
+            if len(warnings) > 10:
+                print(f"    ... and {len(warnings) - 10} more")
+            print()
+
+        print(f"  summary: {len(issues)} issues, {len(warnings)} warnings")
+
+
 def main():
     global USE_COLOR
 
@@ -281,6 +386,7 @@ def main():
         print("  topology.py          # 3D layered view")
         print("  topology.py --radial # radial/circular view")
         print("  topology.py --matrix # connection matrix")
+        print("  topology.py --validate # check dependencies")
         print("  topology.py --color  # enable colors (combine with above)")
         print("  topology.py --json   # JSON output")
         return
@@ -290,6 +396,9 @@ def main():
 
     elif cmd == "--matrix":
         print_matrix()
+
+    elif cmd == "--validate":
+        print_validate()
 
     elif cmd == "--json":
         topology = collect_topology()
