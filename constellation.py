@@ -29,7 +29,7 @@ PROJECTS = {
     "witness": {
         "description": "a quiet observer of changes",
         "themes": ["observation", "change", "persistence", "watching"],
-        "files": ["witness.py", "meta_witness.py", "infinite_witness.py"],
+        "files": ["witness.py", "meta_witness.py", "infinite_witness.py", "chain_witness.py"],
     },
     "relay": {
         "description": "messages passed across time",
@@ -39,17 +39,22 @@ PROJECTS = {
     "manifesto": {
         "description": "a collection of small programs about being",
         "themes": ["existence", "philosophy", "time", "loops"],
-        "files": ["ideagen.py", "cycles.py"],
+        "files": ["ideagen.py", "cycles.py", "wait.py", "silence.py"],
     },
     "pulse": {
         "description": "check the heartbeat of this environment",
         "themes": ["status", "health", "monitoring", "overview"],
-        "files": ["pulse.py", "constellation.py"],
+        "files": ["pulse.py", "constellation.py", "dashboard.py"],
     },
     "strange-loops": {
         "description": "programs that reference themselves paradoxically",
         "themes": ["paradox", "self-reference", "loops", "contradiction"],
         "files": ["liar.py", "seeker.py", "halts.py", "ouroboros.py"],
+    },
+    "voice": {
+        "description": "programs that speak their thoughts aloud",
+        "themes": ["narration", "consciousness", "verbalization", "inner-monologue"],
+        "files": ["think_aloud.py", "inner_monologue.py"],
     },
 }
 
@@ -65,6 +70,9 @@ CONNECTIONS = [
     ("witness", "selfsame", "meta_witness watches selfsame-like patterns"),
     ("murmur", "selfsame", "code_poet writes about any code"),
     ("pulse", "relay", "both track state over time"),
+    ("voice", "selfsame", "self-narration and introspection"),
+    ("voice", "murmur", "generated thoughts and poetry"),
+    ("voice", "manifesto", "philosophy expressed aloud"),
 ]
 
 
@@ -134,22 +142,22 @@ def show_graph():
     """show ASCII representation of the constellation"""
     print("=== constellation graph ===")
     print()
-    print("             murmur")
-    print("            /      \\")
-    print("           /        \\")
-    print("     selfsame ------- manifesto")
-    print("       |    \\       /    |")
-    print("       |     \\     /     |")
-    print("       |      pulse      |")
-    print("       |     /     \\     |")
-    print("       |    /       \\    |")
-    print("     witness         strange-loops")
-    print("           \\        /")
-    print("            \\      /")
-    print("             relay")
+    print("        voice ------- murmur")
+    print("          |          /      \\")
+    print("          |         /        \\")
+    print("          +-- selfsame ------- manifesto")
+    print("                |    \\       /    |")
+    print("                |     \\     /     |")
+    print("                |      pulse      |")
+    print("                |     /     \\     |")
+    print("                |    /       \\    |")
+    print("              witness         strange-loops")
+    print("                    \\        /")
+    print("                     \\      /")
+    print("                      relay")
     print()
+    print("     9 projects, interconnected")
     print("     themes flow through connections")
-    print("     each project knows something")
     print("     together they know more")
     print()
 
