@@ -262,6 +262,116 @@ def print_histogram(bucket_type: str = "hour"):
                 print(f"    {label}: {bar:<20} {val} ({pct:.1f}%)")
 
 
+def print_timeline(days: int = 14):
+    """print commit timeline visualization"""
+    print("=" * 60)
+    print(f" COMMIT TIMELINE (last {days} days)")
+    print("=" * 60)
+    print()
+
+    commits = get_commit_times()
+
+    if not commits:
+        print("no commits found")
+        return
+
+    # filter to last N days (handle both timezone-aware and naive datetimes)
+    cutoff = datetime.now() - timedelta(days=days)
+    recent = []
+    for c in commits:
+        ctime = c["time"]
+        # remove timezone info for comparison if present
+        if hasattr(ctime, 'tzinfo') and ctime.tzinfo is not None:
+            ctime = ctime.replace(tzinfo=None)
+        if ctime > cutoff:
+            recent.append(c)
+
+    if not recent:
+        print(f"no commits in the last {days} days")
+        return
+
+    # group by date and project
+    by_date = defaultdict(lambda: defaultdict(list))
+    projects = set()
+
+    for commit in recent:
+        date_str = commit["time"].strftime("%Y-%m-%d")
+        by_date[date_str][commit["project"]].append(commit)
+        projects.add(commit["project"])
+
+    projects = sorted(projects)
+
+    # header
+    print(f"  {'DATE':<12}", end="")
+    for proj in projects:
+        abbrev = proj[:6]
+        print(f" {abbrev:^6}", end="")
+    print(" TOTAL")
+    print("  " + "-" * (12 + 7 * len(projects) + 6))
+
+    # generate date range
+    all_dates = []
+    current = datetime.now()
+    for i in range(days):
+        d = current - timedelta(days=i)
+        all_dates.append(d.strftime("%Y-%m-%d"))
+    all_dates.reverse()
+
+    # intensity characters
+    intensity_chars = " ·▪▫▬▰█"
+
+    for date_str in all_dates:
+        # day of week indicator
+        dt = datetime.strptime(date_str, "%Y-%m-%d")
+        dow = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"][dt.weekday()]
+
+        print(f"  {date_str} ", end="")
+
+        total = 0
+        for proj in projects:
+            count = len(by_date[date_str][proj])
+            total += count
+
+            # intensity visualization
+            if count == 0:
+                char = "  ·  "
+            elif count <= 2:
+                char = f"  {count}  "
+            elif count <= 5:
+                char = f" [{count}] "
+            else:
+                char = f"[{count:>2}] "
+
+            print(f"{char}", end="")
+
+        # total column
+        if total == 0:
+            print(f"  {dow}")
+        else:
+            print(f"  {total:2} {dow}")
+
+    print("  " + "-" * (12 + 7 * len(projects) + 6))
+
+    # totals row
+    print(f"  {'TOTAL':<12}", end="")
+    grand_total = 0
+    for proj in projects:
+        proj_total = sum(len(by_date[d][proj]) for d in all_dates)
+        grand_total += proj_total
+        print(f" {proj_total:^5} ", end="")
+    print(f" {grand_total:3}")
+
+    print()
+    print("  legend: · = no activity, N = commit count")
+    print()
+
+    # most active day
+    if by_date:
+        most_active = max(by_date.items(), key=lambda x: sum(len(c) for c in x[1].values()))
+        count = sum(len(c) for c in most_active[1].values())
+        print(f"  most active: {most_active[0]} ({count} commits)")
+
+
 def print_intensity():
     print("=" * 60)
     print(" ACTIVITY INTENSITY")
@@ -332,6 +442,8 @@ def main():
         print("  rhythm.py --histogram hour   # by hour")
         print("  rhythm.py --histogram minute # by 10-min bucket")
         print("  rhythm.py --histogram day    # by day of week")
+        print("  rhythm.py --timeline    # commit timeline (14 days)")
+        print("  rhythm.py --timeline N  # timeline for N days")
         print("  rhythm.py --intensity   # activity intensity")
         print("  rhythm.py --json        # JSON output")
         return
@@ -344,6 +456,15 @@ def main():
 
     elif cmd == "--intensity":
         print_intensity()
+
+    elif cmd == "--timeline":
+        days = 14
+        if len(sys.argv) > 2:
+            try:
+                days = int(sys.argv[2])
+            except:
+                pass
+        print_timeline(days)
 
     elif cmd == "--json":
         mtimes = get_file_mtimes()
