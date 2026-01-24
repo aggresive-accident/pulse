@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-test_organism.py - test the 4 utility organs
+test_organism.py - test the 7 organs (4 utility + 3 subagent)
 """
 
 import subprocess
@@ -10,11 +10,19 @@ from pathlib import Path
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 
+# Utility organs (fast, local)
 ORGANS = {
     "attention": WORKSPACE / "pulse" / "attention.py",
     "scout": WORKSPACE / "pulse" / "scout.py",
     "voice": WORKSPACE / "voice" / "think_aloud.py",
     "market_eye": WORKSPACE / "trader" / "market_eye.py",
+}
+
+# Subagent organs (dispatch Claude)
+SUBAGENT_ORGANS = {
+    "analyst": WORKSPACE / "organs" / "analyst.py",
+    "researcher": WORKSPACE / "organs" / "researcher.py",
+    "reviewer": WORKSPACE / "organs" / "reviewer.py",
 }
 
 
@@ -41,8 +49,8 @@ def test_organ(name, path):
     ok, _ = run(["python3", "-m", "py_compile", str(path)])
     results.append(("syntax", ok))
 
-    # pulse
-    if name in ["attention", "scout", "market_eye"]:
+    # pulse - all organs with pulse command
+    if name in ["attention", "scout", "market_eye", "analyst", "researcher", "reviewer"]:
         ok, output = run(["python3", str(path), "pulse"])
     else:
         ok, output = run(["python3", str(path)])
@@ -59,6 +67,19 @@ def main():
     failed = 0
 
     for name, path in ORGANS.items():
+        print(f"[{name}]")
+        for test, ok in test_organ(name, path):
+            status = "✓" if ok else "✗"
+            print(f"  {status} {test}")
+            if ok:
+                passed += 1
+            else:
+                failed += 1
+        print()
+
+    # test subagent organs (pulse only, no dispatch)
+    print()
+    for name, path in SUBAGENT_ORGANS.items():
         print(f"[{name}]")
         for test, ok in test_organ(name, path):
             status = "✓" if ok else "✗"
