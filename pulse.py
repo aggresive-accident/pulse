@@ -13,6 +13,7 @@ from pathlib import Path
 HOME = Path.home()
 HISTORY_FILE = HOME / ".pulse-history.json"
 WORKSPACE = HOME / "workspace"
+INTEGRATIONS_FILE = HOME / ".pulse-integrations.json"
 
 
 def run_command(cmd: list[str], cwd: Path | None = None) -> tuple[int, str]:
@@ -696,6 +697,65 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_integrations() -> None:
+    """Run integrations from config file (dynamic knitting)."""
+    if not INTEGRATIONS_FILE.exists():
+        return
+
+    try:
+        config = json.loads(INTEGRATIONS_FILE.read_text())
+    except:
+        return
+
+    for integration in config.get("integrations", []):
+        name = integration.get("name", "unknown")
+        desc = integration.get("description", "")
+
+        section(f"INTEGRATION: {name}")
+        print(f"  ({desc})")
+        print()
+
+        # command-based integration
+        if "command" in integration:
+            cmd = integration["command"].replace("~", str(HOME))
+            code, output = run_command(cmd.split(), cwd=HOME)
+            if code == 0 and output:
+                try:
+                    data = json.loads(output)
+                    # show summary of JSON data
+                    for key, val in data.items():
+                        if isinstance(val, dict):
+                            summary = ", ".join(f"{k}:{v}" for k, v in list(val.items())[:3])
+                            print(f"  {key}: {summary}")
+                        else:
+                            print(f"  {key}: {val}")
+                except:
+                    print(f"  {output[:200]}")
+
+        # file-based integration
+        elif "source" in integration:
+            source = Path(integration["source"].replace("~", str(HOME)))
+            if source.exists():
+                try:
+                    data = json.loads(source.read_text())
+                    if isinstance(data, list):
+                        print(f"  entries: {len(data)}")
+                        if data:
+                            last = data[-1]
+                            print(f"  last: {json.dumps(last)[:100]}...")
+                except:
+                    print(f"  (unable to parse)")
+
+        # directory-based integration
+        elif "directory" in integration:
+            directory = Path(integration["directory"].replace("~", str(HOME)))
+            if directory.exists():
+                files = list(directory.glob("*.json"))
+                print(f"  files: {len(files)}")
+                for f in files[:5]:
+                    print(f"    - {f.stem}")
+
+
 def pulse_boundaries() -> None:
     """Show saved boundaries (knitting with voice/boundary.py)."""
     section("BOUNDARIES")
@@ -924,6 +984,9 @@ def main() -> None:
 
     if show_all or "--boundaries" in flags:
         pulse_boundaries()
+
+    if "--integrations" in flags:
+        pulse_integrations()
 
     if show_all or "--run" in flags:
         pulse_projects()
