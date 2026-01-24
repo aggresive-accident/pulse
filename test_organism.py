@@ -23,6 +23,8 @@ SUBAGENT_ORGANS = {
     "analyst": WORKSPACE / "organs" / "analyst.py",
     "researcher": WORKSPACE / "organs" / "researcher.py",
     "reviewer": WORKSPACE / "organs" / "reviewer.py",
+    "implementer": WORKSPACE / "organs" / "implementer.py",
+    "debugger": WORKSPACE / "organs" / "debugger.py",
 }
 
 
@@ -50,7 +52,7 @@ def test_organ(name, path):
     results.append(("syntax", ok))
 
     # pulse - all organs with pulse command
-    if name in ["attention", "scout", "market_eye", "analyst", "researcher", "reviewer"]:
+    if name in ["attention", "scout", "market_eye", "analyst", "researcher", "reviewer", "implementer", "debugger"]:
         ok, output = run(["python3", str(path), "pulse"])
     else:
         ok, output = run(["python3", str(path)])
