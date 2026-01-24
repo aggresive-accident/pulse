@@ -873,6 +873,13 @@ def pulse_health() -> None:
     else:
         checks.append(("python", "✗", "not working", "python3 not in PATH"))
 
+    # 7. Network - can reach GitHub
+    code, output = run_command(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5", "https://github.com"])
+    if code == 0 and output.strip().startswith("2"):
+        checks.append(("network", "✓", "github reachable", None))
+    else:
+        checks.append(("network", "✗", "cannot reach github", "check network connection"))
+
     # Display results
     passed = sum(1 for _, status, _, _ in checks if status == "✓")
     failed = len(checks) - passed
