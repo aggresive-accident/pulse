@@ -696,6 +696,27 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_boundaries() -> None:
+    """Show saved boundaries (knitting with voice/boundary.py)."""
+    section("BOUNDARIES")
+
+    boundary_dir = HOME / ".boundaries"
+    if not boundary_dir.exists() or not list(boundary_dir.glob("*.json")):
+        print("  no saved boundaries")
+        print("  use: python3 ~/workspace/voice/boundary.py --save <file>")
+        return
+
+    for boundary_file in sorted(boundary_dir.glob("*.json")):
+        try:
+            data = json.loads(boundary_file.read_text())
+            name = boundary_file.stem
+            lines = data.get("total_lines", "?")
+            bytes_count = data.get("total_bytes", "?")
+            print(f"  {name}: {lines} lines, {bytes_count} bytes")
+        except:
+            print(f"  {boundary_file.stem}: (unreadable)")
+
+
 def pulse_entropy() -> None:
     """Show entropy trend (knitting with manifesto/entropy.py)."""
     section("ENTROPY TREND")
@@ -900,6 +921,9 @@ def main() -> None:
 
     if show_all or "--entropy" in flags:
         pulse_entropy()
+
+    if show_all or "--boundaries" in flags:
+        pulse_boundaries()
 
     if show_all or "--run" in flags:
         pulse_projects()
