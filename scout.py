@@ -168,6 +168,181 @@ def suggest_integration(repo_info: dict, relevance: dict) -> list[str]:
     return suggestions
 
 
+def analyze_api_docs(file_path: str) -> dict:
+    """analyze API documentation file"""
+    path = Path(file_path)
+
+    if not path.exists():
+        return {"error": f"file not found: {file_path}"}
+
+    try:
+        content = path.read_text()
+    except Exception as e:
+        return {"error": f"couldn't read file: {e}"}
+
+    # extract info based on file type
+    suffix = path.suffix.lower()
+    result = {
+        "file": str(path),
+        "name": path.stem,
+        "type": suffix,
+        "size": len(content),
+    }
+
+    # extract endpoints/operations
+    endpoints = []
+    auth_methods = []
+
+    if suffix in [".json"]:
+        # likely OpenAPI/Swagger
+        try:
+            import json
+            data = json.loads(content)
+            if "openapi" in data or "swagger" in data:
+                result["format"] = "OpenAPI"
+                result["title"] = data.get("info", {}).get("title", "unknown")
+                result["description"] = data.get("info", {}).get("description", "")[:200]
+                # count paths
+                paths = data.get("paths", {})
+                for path_str, methods in paths.items():
+                    for method in methods:
+                        if method in ["get", "post", "put", "delete", "patch"]:
+                            endpoints.append(f"{method.upper()} {path_str}")
+                # check security
+                if "securityDefinitions" in data or "components" in data:
+                    auth_methods.append("API key or OAuth")
+            else:
+                result["format"] = "JSON (not OpenAPI)"
+        except:
+            result["format"] = "JSON (parse error)"
+
+    elif suffix in [".yaml", ".yml"]:
+        # try to parse as OpenAPI
+        try:
+            # simple yaml parsing without library
+            if "openapi:" in content or "swagger:" in content:
+                result["format"] = "OpenAPI (YAML)"
+                # extract title
+                for line in content.split("\n"):
+                    if "title:" in line:
+                        result["title"] = line.split("title:")[-1].strip().strip('"\'')
+                        break
+            else:
+                result["format"] = "YAML"
+        except:
+            result["format"] = "YAML"
+
+    elif suffix in [".md", ".txt"]:
+        # markdown docs - look for patterns
+        result["format"] = "Markdown"
+        lines = content.lower()
+
+        # find endpoints
+        import re
+        endpoint_pattern = r'(get|post|put|delete|patch)\s+[`/]([^`\s]+)'
+        matches = re.findall(endpoint_pattern, lines)
+        endpoints = [f"{m[0].upper()} {m[1] if m[1].startswith('/') else '/' + m[1]}" for m in matches[:20]]
+
+        # find auth mentions
+        if "api key" in lines or "apikey" in lines:
+            auth_methods.append("API Key")
+        if "oauth" in lines or "bearer" in lines:
+            auth_methods.append("OAuth/Bearer")
+        if "basic auth" in lines:
+            auth_methods.append("Basic Auth")
+
+    result["endpoints"] = endpoints[:10]  # first 10
+    result["endpoint_count"] = len(endpoints)
+    result["auth_methods"] = auth_methods
+
+    return result
+
+
+def scout_api(file_path: str) -> dict:
+    """full scout process for API documentation"""
+    result = {
+        "timestamp": datetime.now().isoformat(),
+        "file": file_path,
+        "type": "api",
+    }
+
+    # analyze
+    api_info = analyze_api_docs(file_path)
+    result["api"] = api_info
+
+    if "error" not in api_info:
+        # check relevance based on API capabilities
+        desc = api_info.get("description", "") + " " + api_info.get("title", "")
+        fake_repo = {"description": desc.lower(), "language": "api"}
+        relevance = check_relevance(fake_repo)
+        result["relevance"] = relevance
+
+        # suggestions based on API type
+        suggestions = []
+        if api_info.get("endpoint_count", 0) > 0:
+            suggestions.append("has defined endpoints - can build wrapper")
+        if api_info.get("auth_methods"):
+            suggestions.append(f"auth: {', '.join(api_info['auth_methods'])}")
+        if api_info.get("format", "").startswith("OpenAPI"):
+            suggestions.append("OpenAPI spec - can auto-generate client")
+
+        result["suggestions"] = suggestions
+        result["verdict"] = "worth investigating" if relevance["relevant"] or api_info.get("endpoint_count", 0) > 0 else "low priority"
+    else:
+        result["verdict"] = "analysis failed"
+
+    # save to state
+    state = load_state()
+    state["challenges"].append({
+        "file": file_path,
+        "timestamp": result["timestamp"],
+        "verdict": result["verdict"],
+    })
+    state["processed"] += 1
+    save_state(state)
+
+    return result
+
+
+def format_api_report(result: dict) -> str:
+    """format an API scout result"""
+    lines = []
+    lines.append("=== SCOUT REPORT: API ===")
+    lines.append("")
+
+    api = result.get("api", {})
+    if "error" in api:
+        lines.append(f"ERROR: {api['error']}")
+        return "\n".join(lines)
+
+    lines.append(f"File: {api.get('file', '?')}")
+    lines.append(f"Format: {api.get('format', '?')}")
+    if api.get("title"):
+        lines.append(f"Title: {api['title']}")
+    if api.get("description"):
+        lines.append(f"Description: {api['description'][:100]}...")
+    lines.append(f"Endpoints: {api.get('endpoint_count', 0)}")
+    if api.get("endpoints"):
+        for ep in api["endpoints"][:5]:
+            lines.append(f"  {ep}")
+        if api["endpoint_count"] > 5:
+            lines.append(f"  ... and {api['endpoint_count'] - 5} more")
+    if api.get("auth_methods"):
+        lines.append(f"Auth: {', '.join(api['auth_methods'])}")
+    lines.append("")
+
+    lines.append(f"VERDICT: {result.get('verdict', '?').upper()}")
+    lines.append("")
+
+    suggestions = result.get("suggestions", [])
+    if suggestions:
+        lines.append("Suggestions:")
+        for s in suggestions:
+            lines.append(f"  → {s}")
+
+    return "\n".join(lines)
+
+
 def scout_github(url: str) -> dict:
     """full scout process for a GitHub URL"""
     result = {
@@ -250,6 +425,7 @@ def main():
         print("")
         print("Usage:")
         print("  scout github <url>   Analyze a GitHub repo")
+        print("  scout api <file>     Analyze API documentation")
         print("  scout status         Show scouting history")
         print("  scout pulse          (for organism integration)")
         return
@@ -264,6 +440,15 @@ def main():
         url = sys.argv[2]
         result = scout_github(url)
         print(format_report(result))
+
+    elif cmd == "api" or cmd == "docs":
+        if len(sys.argv) < 3:
+            print("Usage: scout api <file>")
+            return
+
+        file_path = sys.argv[2]
+        result = scout_api(file_path)
+        print(format_api_report(result))
 
     elif cmd == "status":
         state = load_state()
