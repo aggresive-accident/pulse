@@ -813,6 +813,79 @@ def pulse_boundaries() -> None:
             print(f"  {boundary_file.stem}: (unreadable)")
 
 
+def pulse_health() -> None:
+    """Verify that critical systems are operational."""
+    section("HEALTH CHECK")
+
+    checks = []
+
+    # 1. GitHub auth
+    code, output = run_command(["gh", "auth", "status"])
+    if code == 0:
+        checks.append(("github auth", "✓", "authenticated"))
+    else:
+        checks.append(("github auth", "✗", "not authenticated"))
+
+    # 2. Memory search
+    code, output = run_command([str(HOME / "bin" / "memory"), "search", "test"])
+    if code == 0:
+        checks.append(("memory", "✓", "searchable"))
+    else:
+        checks.append(("memory", "✗", "not working"))
+
+    # 3. Git push capability (check remote exists)
+    test_repo = WORKSPACE / "pulse"
+    if test_repo.exists():
+        code, output = run_command(["git", "remote", "-v"], cwd=test_repo)
+        if code == 0 and "origin" in output:
+            checks.append(("git remote", "✓", "configured"))
+        else:
+            checks.append(("git remote", "✗", "no origin"))
+
+    # 4. Chain state readable
+    chain_file = HOME / ".infinite-chain" / "state.json"
+    if chain_file.exists():
+        try:
+            json.loads(chain_file.read_text())
+            checks.append(("chain state", "✓", "valid json"))
+        except:
+            checks.append(("chain state", "✗", "invalid json"))
+    else:
+        checks.append(("chain state", "✗", "missing"))
+
+    # 5. Relay chain accessible
+    relay_file = HOME / ".relay-chain.json"
+    if relay_file.exists():
+        try:
+            entries = json.loads(relay_file.read_text())
+            checks.append(("relay chain", "✓", f"{len(entries)} entries"))
+        except:
+            checks.append(("relay chain", "✗", "unreadable"))
+    else:
+        checks.append(("relay chain", "✗", "missing"))
+
+    # 6. Python works
+    code, output = run_command(["python3", "--version"])
+    if code == 0:
+        version = output.strip().replace("Python ", "")
+        checks.append(("python", "✓", version))
+    else:
+        checks.append(("python", "✗", "not working"))
+
+    # Display results
+    passed = sum(1 for _, status, _ in checks if status == "✓")
+    failed = len(checks) - passed
+
+    for name, status, detail in checks:
+        print(f"  {status} {name}: {detail}")
+
+    print()
+    if failed == 0:
+        print(f"  all {passed} checks passed")
+    else:
+        print(f"  {passed} passed, {failed} failed")
+
+
 def pulse_entropy() -> None:
     """Show entropy trend (knitting with manifesto/entropy.py)."""
     section("ENTROPY TREND")
@@ -1026,6 +1099,9 @@ def main() -> None:
 
     if show_all or "--organism" in flags:
         pulse_organism()
+
+    if "--health" in flags:
+        pulse_health()
 
     if show_all or "--run" in flags:
         pulse_projects()
