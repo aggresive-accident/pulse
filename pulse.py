@@ -696,6 +696,55 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_entropy() -> None:
+    """Show entropy trend (knitting with manifesto/entropy.py)."""
+    section("ENTROPY TREND")
+
+    entropy_script = WORKSPACE / "manifesto" / "entropy.py"
+    if not entropy_script.exists():
+        print("  entropy.py not found")
+        return
+
+    # get workspace entropy history
+    history_file = HOME / ".workspace_entropy.json"
+    if not history_file.exists():
+        print("  no entropy history yet")
+        print("  run: python3 ~/workspace/manifesto/entropy.py --workspace")
+        return
+
+    try:
+        history = json.loads(history_file.read_text())
+    except:
+        print("  (unable to read entropy history)")
+        return
+
+    if len(history) < 2:
+        print("  need at least 2 measurements")
+        return
+
+    # get recent values
+    values = [h.get("total_entropy", 0) for h in history[-5:]]
+
+    # calculate trend
+    if len(values) >= 2:
+        first = values[0]
+        last = values[-1]
+        diff = last - first
+
+        if diff > 0.1:
+            trend = "↑ increasing"
+        elif diff < -0.1:
+            trend = "↓ decreasing"
+        else:
+            trend = "→ stable"
+
+        print(f"  trend: {trend} ({diff:+.3f})")
+        print(f"  current: {last:.3f}")
+        print(f"  measurements: {len(history)}")
+    else:
+        print("  insufficient data")
+
+
 def pulse_counts() -> None:
     """Show unified counts from count.py (knitting with manifesto)."""
     section("UNIFIED COUNTS")
@@ -848,6 +897,9 @@ def main() -> None:
 
     if show_all or "--counts" in flags:
         pulse_counts()
+
+    if show_all or "--entropy" in flags:
+        pulse_entropy()
 
     if show_all or "--run" in flags:
         pulse_projects()
