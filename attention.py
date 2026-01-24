@@ -88,6 +88,53 @@ def check_ideas_queue() -> tuple[int, list[str]]:
         return 0, []
 
 
+def get_recent_activity() -> list[dict]:
+    """get recent activity from chain completions"""
+    state_file = HOME / ".infinite-chain" / "state.json"
+    if not state_file.exists():
+        return []
+    try:
+        data = json.loads(state_file.read_text())
+        completed = data.get("completed", [])
+        # Return last 5 completions
+        recent = completed[-5:] if len(completed) > 5 else completed
+        recent.reverse()  # most recent first
+        return recent
+    except:
+        return []
+
+
+def get_active_projects() -> list[dict]:
+    """get projects with recent commits (last 24 hours)"""
+    cutoff = datetime.now() - timedelta(hours=24)
+    active = []
+
+    for project_dir in WORKSPACE.iterdir():
+        if not project_dir.is_dir() or project_dir.name.startswith("."):
+            continue
+        git_dir = project_dir / ".git"
+        if not git_dir.exists():
+            continue
+
+        ok, output = run(["git", "log", "-1", "--format=%ai|%s"], cwd=project_dir)
+        if ok and output:
+            try:
+                parts = output.split("|", 1)
+                last_commit = datetime.fromisoformat(parts[0].split()[0] + " " + parts[0].split()[1])
+                if last_commit > cutoff:
+                    active.append({
+                        "project": project_dir.name,
+                        "last_commit": last_commit.isoformat(),
+                        "message": parts[1][:50] if len(parts) > 1 else "",
+                    })
+            except:
+                pass
+
+    # Sort by most recent
+    active.sort(key=lambda x: x["last_commit"], reverse=True)
+    return active
+
+
 def check_health() -> list[str]:
     """quick health check for problems"""
     problems = []
@@ -215,6 +262,27 @@ def main():
     print("=" * 50)
     print(" WHAT NEEDS ATTENTION")
     print("=" * 50)
+    print()
+
+    # recent activity (what I've been doing)
+    recent = get_recent_activity()
+    print("## Recent Activity")
+    if recent:
+        for r in recent[:3]:
+            task = r.get("task", str(r))[:60] if isinstance(r, dict) else str(r)[:60]
+            print(f"  • {task}")
+    else:
+        print("  (no recent activity)")
+    print()
+
+    # active projects (last 24h)
+    active = get_active_projects()
+    print("## Active Projects (24h)")
+    if active:
+        for a in active[:3]:
+            print(f"  [{a['project']}] {a['message']}")
+    else:
+        print("  (none)")
     print()
 
     # problems
