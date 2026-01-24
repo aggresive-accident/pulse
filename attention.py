@@ -110,27 +110,31 @@ def check_health() -> list[str]:
     return problems
 
 
-def suggest_actions() -> list[str]:
-    """suggest what to do next"""
+def suggest_actions() -> list[tuple[int, str]]:
+    """suggest what to do next, with priority scores (higher = more urgent)"""
     suggestions = []
 
-    # check uncommitted
+    # check uncommitted (priority 80 - should commit before moving on)
     dirty = check_uncommitted()
     if dirty:
-        suggestions.append(f"commit changes in {dirty[0]['project']} ({dirty[0]['files']} files)")
+        suggestions.append((80, f"commit changes in {dirty[0]['project']} ({dirty[0]['files']} files)"))
 
-    # check ideas
+    # check ideas queue
     count, ideas = check_ideas_queue()
     if count == 0:
-        suggestions.append("generate new ideas (ideagen.py)")
+        # empty queue is medium priority (50)
+        suggestions.append((50, "generate new ideas (ideagen.py)"))
     elif ideas:
-        suggestions.append(f"work on: {ideas[0][:40]}")
+        # working on ideas is normal priority (60)
+        suggestions.append((60, f"work on: {ideas[0][:40]}"))
 
-    # check stale projects
+    # check stale projects (priority 30 - low urgency)
     stale = check_stale_projects(7)
     if stale:
-        suggestions.append(f"revisit stale project: {stale[0]}")
+        suggestions.append((30, f"revisit stale project: {stale[0]}"))
 
+    # sort by priority descending
+    suggestions.sort(key=lambda x: x[0], reverse=True)
     return suggestions
 
 
@@ -156,8 +160,9 @@ def pulse() -> dict:
     if count == 0:
         result["warnings"].append("ideas queue is empty")
 
-    # suggestions (could do)
-    result["suggestions"] = suggest_actions()
+    # suggestions (could do) - extract just the text, already sorted by priority
+    scored = suggest_actions()
+    result["suggestions"] = [s[1] for s in scored]
 
     return result
 
@@ -252,12 +257,12 @@ def main():
         print("  ✓ all active")
     print()
 
-    # suggestions
+    # suggestions with priority
     suggestions = suggest_actions()
     print("## Suggested Actions")
     if suggestions:
-        for s in suggestions:
-            print(f"  → {s}")
+        for priority, action in suggestions:
+            print(f"  [{priority:2d}] {action}")
     else:
         print("  (none)")
     print()
