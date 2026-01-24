@@ -697,6 +697,42 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_organism() -> None:
+    """Show organism status - connected island programs."""
+    section("ORGANISM")
+
+    organism_state = HOME / ".organism.json"
+    if not organism_state.exists():
+        print("  organism not pulsed yet")
+        print("  run: ~/bin/organism pulse")
+        return
+
+    try:
+        state = json.loads(organism_state.read_text())
+    except:
+        print("  (unable to read organism state)")
+        return
+
+    print(f"  heartbeats: {state.get('heartbeats', 0)}")
+    print(f"  last pulse: {state.get('last_pulse', 'never')[:19] if state.get('last_pulse') else 'never'}")
+
+    # check organ outputs
+    organs = {
+        "witness": HOME / ".witness-report.json",
+        "doubt": HOME / ".doubt-report.json",
+        "voice": HOME / ".voice-output.json",
+        "murmur": HOME / ".murmur-output.json",
+        "paradox": HOME / ".paradox-output.json",
+    }
+
+    alive = 0
+    for name, path in organs.items():
+        if path.exists():
+            alive += 1
+
+    print(f"  organs alive: {alive}/{len(organs)}")
+
+
 def pulse_integrations() -> None:
     """Run integrations from config file (dynamic knitting)."""
     if not INTEGRATIONS_FILE.exists():
@@ -987,6 +1023,9 @@ def main() -> None:
 
     if "--integrations" in flags:
         pulse_integrations()
+
+    if show_all or "--organism" in flags:
+        pulse_organism()
 
     if show_all or "--run" in flags:
         pulse_projects()
