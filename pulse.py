@@ -817,73 +817,82 @@ def pulse_health() -> None:
     """Verify that critical systems are operational."""
     section("HEALTH CHECK")
 
+    # checks: (name, status, detail, fix_suggestion)
     checks = []
 
     # 1. GitHub auth
     code, output = run_command(["gh", "auth", "status"])
     if code == 0:
-        checks.append(("github auth", "✓", "authenticated"))
+        checks.append(("github auth", "✓", "authenticated", None))
     else:
-        checks.append(("github auth", "✗", "not authenticated"))
+        checks.append(("github auth", "✗", "not authenticated", "run: gh auth login"))
 
     # 2. Memory search
     code, output = run_command([str(HOME / "bin" / "memory"), "search", "test"])
     if code == 0:
-        checks.append(("memory", "✓", "searchable"))
+        checks.append(("memory", "✓", "searchable", None))
     else:
-        checks.append(("memory", "✗", "not working"))
+        checks.append(("memory", "✗", "not working", "check: ~/.memory/claude.mv2 exists"))
 
     # 3. Git push capability (check remote exists)
     test_repo = WORKSPACE / "pulse"
     if test_repo.exists():
         code, output = run_command(["git", "remote", "-v"], cwd=test_repo)
         if code == 0 and "origin" in output:
-            checks.append(("git remote", "✓", "configured"))
+            checks.append(("git remote", "✓", "configured", None))
         else:
-            checks.append(("git remote", "✗", "no origin"))
+            checks.append(("git remote", "✗", "no origin", "run: git remote add origin <url>"))
 
     # 4. Chain state readable
     chain_file = HOME / ".infinite-chain" / "state.json"
     if chain_file.exists():
         try:
             json.loads(chain_file.read_text())
-            checks.append(("chain state", "✓", "valid json"))
+            checks.append(("chain state", "✓", "valid json", None))
         except:
-            checks.append(("chain state", "✗", "invalid json"))
+            checks.append(("chain state", "✗", "invalid json", "check: ~/.infinite-chain/state.json for syntax errors"))
     else:
-        checks.append(("chain state", "✗", "missing"))
+        checks.append(("chain state", "✗", "missing", "run: python3 ~/.infinite-chain/chain.py start"))
 
     # 5. Relay chain accessible
     relay_file = HOME / ".relay-chain.json"
     if relay_file.exists():
         try:
             entries = json.loads(relay_file.read_text())
-            checks.append(("relay chain", "✓", f"{len(entries)} entries"))
+            checks.append(("relay chain", "✓", f"{len(entries)} entries", None))
         except:
-            checks.append(("relay chain", "✗", "unreadable"))
+            checks.append(("relay chain", "✗", "unreadable", "check: ~/.relay-chain.json for syntax errors"))
     else:
-        checks.append(("relay chain", "✗", "missing"))
+        checks.append(("relay chain", "✗", "missing", "run: python3 ~/workspace/relay/relay.py"))
 
     # 6. Python works
     code, output = run_command(["python3", "--version"])
     if code == 0:
         version = output.strip().replace("Python ", "")
-        checks.append(("python", "✓", version))
+        checks.append(("python", "✓", version, None))
     else:
-        checks.append(("python", "✗", "not working"))
+        checks.append(("python", "✗", "not working", "python3 not in PATH"))
 
     # Display results
-    passed = sum(1 for _, status, _ in checks if status == "✓")
+    passed = sum(1 for _, status, _, _ in checks if status == "✓")
     failed = len(checks) - passed
+    fixes = []
 
-    for name, status, detail in checks:
+    for name, status, detail, fix in checks:
         print(f"  {status} {name}: {detail}")
+        if fix:
+            fixes.append((name, fix))
 
     print()
     if failed == 0:
         print(f"  all {passed} checks passed")
     else:
         print(f"  {passed} passed, {failed} failed")
+        if fixes:
+            print()
+            print("  suggested fixes:")
+            for name, fix in fixes:
+                print(f"    {name}: {fix}")
 
 
 def pulse_entropy() -> None:
