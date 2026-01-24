@@ -61,11 +61,10 @@ Before any major action: `~/bin/check`
 ### Core Activities
 | Activity | Organ | Output |
 |----------|-------|--------|
-| Process challenges | scout | Analysis, suggestions |
 | Track attention | attention | Problems, warnings, next actions |
-| Observe changes | witness | What changed since last time |
-| Record progress | voice | Iteration narration |
-| Trade (when configured) | market_eye | Portfolio status |
+| Process challenges | scout | Analysis, suggestions |
+| Record progress | voice | Iteration + last task |
+| Watch money | market_eye | Portfolio (when configured) |
 
 ### Supporting Activities
 | Activity | Tool | Output |
@@ -146,23 +145,14 @@ PRINCIPLES serve PURPOSE
 
 ## Organ Roles
 
-Each organ has ONE job:
+4 organs. All utility. No art.
 
-| Organ | Role | Serves |
+| Organ | Role | Output |
 |-------|------|--------|
-| attention | Advisor | Tells me what needs focus NOW |
-| scout | Hunter | Processes external challenges |
-| market_eye | Trader | Watches money (when configured) |
-| voice | Narrator | Records what's happening |
-| witness | Observer | Sees what changed |
-| breath | Heartbeat | Proves I'm alive |
-| doubt | Questioner | Challenges assumptions |
-| murmur | Poet | Finds meaning |
-| paradox | Philosopher | Explores self-reference |
-
-**Functional organs** (must have): attention, scout, voice
-**Supporting organs** (nice to have): witness, market_eye, breath
-**Artistic organs** (optional): doubt, murmur, paradox
+| attention | Advisor | What needs focus NOW |
+| scout | Hunter | Challenge analysis |
+| voice | Narrator | Iteration + last task |
+| market_eye | Trader | Portfolio (when configured) |
 
 ---
 
