@@ -696,6 +696,39 @@ def pulse_interactive() -> None:
             time.sleep(1)
 
 
+def pulse_counts() -> None:
+    """Show unified counts from count.py (knitting with manifesto)."""
+    section("UNIFIED COUNTS")
+
+    # call count.py --json
+    count_script = WORKSPACE / "manifesto" / "count.py"
+    if not count_script.exists():
+        print("  count.py not found")
+        return
+
+    code, output = run_command(["python3", str(count_script), "--json"])
+    if code != 0:
+        print("  (unable to run count.py)")
+        return
+
+    try:
+        data = json.loads(output)
+    except:
+        print("  (invalid output from count.py)")
+        return
+
+    # workspace summary
+    ws = data.get("workspace", {})
+    print(f"  workspace: {ws.get('projects', 0)} projects, {ws.get('python_files', 0)} py files, {ws.get('lines', 0):,} lines")
+
+    # chain summary
+    ch = data.get("chain", {})
+    print(f"  chain: iter {ch.get('iterations', 0)}, {ch.get('completed', 0)} done, {ch.get('ideas', 0)} queued")
+
+    # system
+    print(f"  system: {data.get('commits', 0)} commits, {data.get('relay', 0)} relay, {data.get('boundaries', 0)} boundaries")
+
+
 def pulse_compact() -> None:
     """Single-line compact status output."""
     # gather key metrics
@@ -812,6 +845,9 @@ def main() -> None:
 
     if show_all or "--repos" in flags:
         pulse_repos()
+
+    if show_all or "--counts" in flags:
+        pulse_counts()
 
     if show_all or "--run" in flags:
         pulse_projects()
