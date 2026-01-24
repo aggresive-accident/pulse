@@ -880,6 +880,21 @@ def pulse_health() -> None:
     else:
         checks.append(("network", "✗", "cannot reach github", "check network connection"))
 
+    # 8. Organism - check if organs are connected
+    organism_state = HOME / ".organism.json"
+    if organism_state.exists():
+        try:
+            state = json.loads(organism_state.read_text())
+            heartbeats = state.get("heartbeats", 0)
+            if heartbeats > 0:
+                checks.append(("organism", "✓", f"{heartbeats} heartbeats", None))
+            else:
+                checks.append(("organism", "✗", "no heartbeats", "run: ~/bin/organism pulse"))
+        except:
+            checks.append(("organism", "✗", "state unreadable", "run: ~/bin/organism pulse"))
+    else:
+        checks.append(("organism", "✗", "not initialized", "run: ~/bin/organism pulse"))
+
     # Display results
     passed = sum(1 for _, status, _, _ in checks if status == "✓")
     failed = len(checks) - passed
