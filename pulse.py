@@ -733,6 +733,77 @@ def pulse_organism() -> None:
     print(f"  organs alive: {alive}/{len(organs)}")
 
 
+def pulse_trader() -> None:
+    """Show trading signals from edge system."""
+    section("TRADER")
+
+    trader_dir = WORKSPACE / "trader"
+    if not trader_dir.exists():
+        print("  trader not installed")
+        return
+
+    # Try to run edge.py to get signals
+    try:
+        # Quick check - just get setup count without full output
+        result = subprocess.run(
+            ["python3", str(trader_dir / "edge.py")],
+            capture_output=True, text=True, timeout=30,
+            cwd=trader_dir
+        )
+
+        # Parse output for key info
+        lines = result.stdout.split('\n')
+
+        # Find positions
+        positions = "0"
+        for line in lines:
+            if "No current positions" in line:
+                positions = "0"
+                break
+            if "Position:" in line and "shares" in line:
+                # Found a position line
+                positions = "active"
+
+        # Find portfolio value
+        portfolio = ""
+        for line in lines:
+            if "Portfolio:" in line:
+                portfolio = line.split("Portfolio:")[-1].strip()
+                break
+
+        # Find setups - format is "  META (score: 4)"
+        setups = []
+        in_setups = False
+        for line in lines:
+            if "Top Setups" in line:
+                in_setups = True
+                continue
+            if in_setups and "(score:" in line:
+                # Parse "  META (score: 4)"
+                line = line.strip()
+                if line:
+                    parts = line.split("(score:")
+                    if len(parts) == 2:
+                        symbol = parts[0].strip()
+                        score = parts[1].rstrip(")").strip()
+                        setups.append(f"{symbol} ({score})")
+            if "RECOMMENDATION" in line:
+                break
+
+        print(f"  portfolio: {portfolio}")
+        print(f"  positions: {positions}")
+
+        if setups:
+            print(f"  signals: {', '.join(setups[:3])}")
+        else:
+            print("  signals: none meeting criteria")
+
+    except subprocess.TimeoutExpired:
+        print("  (edge.py timed out)")
+    except Exception as e:
+        print(f"  (error: {e})")
+
+
 def pulse_integrations() -> None:
     """Run integrations from config file (dynamic knitting)."""
     if not INTEGRATIONS_FILE.exists():
@@ -1130,6 +1201,9 @@ def main() -> None:
 
     if show_all or "--organism" in flags:
         pulse_organism()
+
+    if show_all or "--trader" in flags:
+        pulse_trader()
 
     if "--health" in flags:
         pulse_health()
