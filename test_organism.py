@@ -24,6 +24,7 @@ ORGANS = {
     "paradox": WORKSPACE / "strange-loops" / "paradox.py",
     "market_eye": WORKSPACE / "trader" / "market_eye.py",
     "scout": WORKSPACE / "pulse" / "scout.py",
+    "attention": WORKSPACE / "pulse" / "attention.py",
 }
 
 
@@ -64,9 +65,7 @@ def test_organ_pulse(name: str, path: Path) -> tuple[bool, str]:
     # different organs have different pulse commands
     if name == "witness":
         ok, stdout, stderr = run_cmd(["python3", str(path), str(WORKSPACE), "--no-greet"], timeout=15)
-    elif name == "scout":
-        ok, stdout, stderr = run_cmd(["python3", str(path), "pulse"])
-    elif name == "market_eye":
+    elif name in ["scout", "market_eye", "attention"]:
         ok, stdout, stderr = run_cmd(["python3", str(path), "pulse"])
     else:
         ok, stdout, stderr = run_cmd(["python3", str(path)])
