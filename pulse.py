@@ -701,10 +701,22 @@ def pulse_organism() -> None:
     """Show organism status - connected island programs."""
     section("ORGANISM")
 
+    # Try new organism first
+    new_org = HOME / "bin" / "org"
+    if new_org.exists():
+        code, output = run_command(["python3", str(new_org), "pulse"])
+        if code == 0 and output:
+            # Show compact version of new organism output
+            for line in output.strip().split("\n"):
+                if line.strip() and not line.startswith("=") and "Organism Pulse" not in line:
+                    print(f"  {line.strip()}")
+            return
+
+    # Fallback to old organism state
     organism_state = HOME / ".organism.json"
     if not organism_state.exists():
         print("  organism not pulsed yet")
-        print("  run: ~/bin/organism pulse")
+        print("  run: ~/bin/org pulse")
         return
 
     try:
