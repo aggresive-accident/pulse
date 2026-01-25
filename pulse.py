@@ -1135,6 +1135,34 @@ def pulse_tests() -> None:
         else:
             print(f"\n  overall: no change")
 
+    # Show breakdown by project
+    print("\n  BY PROJECT:")
+    try:
+        result = subprocess.run(
+            ["grep", "-r", "^def test_", str(WORKSPACE), "--include=*.py"],
+            capture_output=True, text=True, timeout=30
+        )
+        lines = [l for l in result.stdout.split('\n') if l and 'venv' not in l and '__pycache__' not in l]
+
+        # Count per project
+        project_counts = {}
+        for line in lines:
+            # Extract project name from path
+            try:
+                path = line.split(":")[0]
+                rel = Path(path).relative_to(WORKSPACE)
+                project = rel.parts[0] if rel.parts else "unknown"
+                project_counts[project] = project_counts.get(project, 0) + 1
+            except:
+                pass
+
+        # Sort by count descending
+        sorted_projects = sorted(project_counts.items(), key=lambda x: x[1], reverse=True)
+        for project, count in sorted_projects:
+            print(f"    {project}: {count}")
+    except Exception as e:
+        print(f"    error: {e}")
+
 
 def pulse_entropy() -> None:
     """Show entropy trend (knitting with manifesto/entropy.py)."""
