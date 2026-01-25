@@ -1064,6 +1064,20 @@ def pulse_health() -> None:
     except Exception as e:
         checks.append(("tests", "✗", f"count failed: {e}", None))
 
+    # 10. Git lock files
+    try:
+        lock_count = 0
+        for git_dir in WORKSPACE.glob("*/.git"):
+            if (git_dir / "index.lock").exists():
+                lock_count += 1
+
+        if lock_count == 0:
+            checks.append(("git locks", "✓", "none", None))
+        else:
+            checks.append(("git locks", "⚠", f"{lock_count} stale lock(s)", "run: ~/bin/git-cleanup"))
+    except Exception as e:
+        checks.append(("git locks", "✗", f"check failed: {e}", None))
+
     # Display results
     passed = sum(1 for _, status, _, _ in checks if status == "✓")
     failed = len(checks) - passed
