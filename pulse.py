@@ -979,6 +979,7 @@ def pulse_health() -> None:
         checks.append(("organism", "✗", "not initialized", "run: ~/bin/organism pulse"))
 
     # 9. Test count tracking
+    test_history_file = HOME / ".test_count_history.jsonl"
     try:
         # Count test functions (def test_*) in workspace
         result = subprocess.run(
@@ -1001,18 +1002,63 @@ def pulse_health() -> None:
             except:
                 pass
 
+        # Append to history (max once per hour to avoid spam)
+        should_append = True
+        if test_history_file.exists():
+            try:
+                with open(test_history_file) as f:
+                    last_line = None
+                    for line in f:
+                        if line.strip():
+                            last_line = line
+                    if last_line:
+                        last_entry = json.loads(last_line)
+                        last_ts = datetime.fromisoformat(last_entry.get("ts", "2000-01-01"))
+                        if (datetime.now() - last_ts).total_seconds() < 3600:
+                            should_append = False
+            except:
+                pass
+
+        if should_append:
+            with open(test_history_file, "a") as f:
+                entry = {"ts": datetime.now().isoformat(), "count": current_count}
+                f.write(json.dumps(entry) + "\n")
+
+        # Calculate trend from history
+        trend_str = ""
+        if test_history_file.exists():
+            try:
+                history = []
+                with open(test_history_file) as f:
+                    for line in f:
+                        if line.strip():
+                            try:
+                                history.append(json.loads(line))
+                            except:
+                                pass
+                if len(history) >= 3:
+                    # Compare to 3 entries ago
+                    old_count = history[-3].get("count", current_count)
+                    diff_trend = current_count - old_count
+                    if diff_trend > 0:
+                        trend_str = f" ↑{diff_trend}"
+                    elif diff_trend < 0:
+                        trend_str = f" ↓{abs(diff_trend)}"
+            except:
+                pass
+
         if prev_count is not None and current_count < prev_count:
             diff = prev_count - current_count
-            checks.append(("tests", "⚠", f"{current_count} (-{diff} regression)", "test count dropped - check for deleted tests"))
+            checks.append(("tests", "⚠", f"{current_count} (-{diff} regression){trend_str}", "test count dropped - check for deleted tests"))
         elif current_count > 0:
             if prev_count is not None:
                 diff = current_count - prev_count
                 if diff > 0:
-                    checks.append(("tests", "✓", f"{current_count} (+{diff})", None))
+                    checks.append(("tests", "✓", f"{current_count} (+{diff}){trend_str}", None))
                 else:
-                    checks.append(("tests", "✓", f"{current_count} tests", None))
+                    checks.append(("tests", "✓", f"{current_count} tests{trend_str}", None))
             else:
-                checks.append(("tests", "✓", f"{current_count} tests", None))
+                checks.append(("tests", "✓", f"{current_count} tests{trend_str}", None))
         else:
             checks.append(("tests", "✗", "no tests found", "add test_*.py files"))
     except Exception as e:
@@ -1038,6 +1084,56 @@ def pulse_health() -> None:
             print("  suggested fixes:")
             for name, fix in fixes:
                 print(f"    {name}: {fix}")
+
+
+def pulse_tests() -> None:
+    """Show test count history and trend."""
+    section("TEST TREND")
+
+    test_history_file = HOME / ".test_count_history.jsonl"
+    if not test_history_file.exists():
+        print("  no test history yet")
+        print("  run: ~/bin/health to start tracking")
+        return
+
+    try:
+        history = []
+        with open(test_history_file) as f:
+            for line in f:
+                if line.strip():
+                    try:
+                        history.append(json.loads(line))
+                    except:
+                        pass
+    except Exception as e:
+        print(f"  error reading history: {e}")
+        return
+
+    if not history:
+        print("  no entries in history")
+        return
+
+    print(f"  entries: {len(history)}")
+    print()
+
+    # Show recent entries
+    recent = history[-10:]
+    for entry in recent:
+        ts = entry.get("ts", "?")[:10]  # Just date
+        count = entry.get("count", 0)
+        print(f"    {ts}: {count} tests")
+
+    # Calculate overall trend
+    if len(history) >= 2:
+        first = history[0].get("count", 0)
+        last = history[-1].get("count", 0)
+        diff = last - first
+        if diff > 0:
+            print(f"\n  overall: ↑{diff} tests added")
+        elif diff < 0:
+            print(f"\n  overall: ↓{abs(diff)} tests removed")
+        else:
+            print(f"\n  overall: no change")
 
 
 def pulse_entropy() -> None:
@@ -1259,6 +1355,9 @@ def main() -> None:
 
     if "--health" in flags:
         pulse_health()
+
+    if "--tests" in flags:
+        pulse_tests()
 
     if show_all or "--run" in flags:
         pulse_projects()
