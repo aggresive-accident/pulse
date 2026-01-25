@@ -978,6 +978,46 @@ def pulse_health() -> None:
     else:
         checks.append(("organism", "✗", "not initialized", "run: ~/bin/organism pulse"))
 
+    # 9. Test count tracking
+    try:
+        # Count test functions (def test_*) in workspace
+        result = subprocess.run(
+            ["grep", "-r", "^def test_", str(WORKSPACE), "--include=*.py"],
+            capture_output=True, text=True, timeout=30
+        )
+        lines = [l for l in result.stdout.split('\n') if l and 'venv' not in l and '__pycache__' not in l]
+        current_count = len(lines)
+
+        # Get previous count from organism state
+        organism_state = HOME / ".organism.json"
+        prev_count = None
+        if organism_state.exists():
+            try:
+                state = json.loads(organism_state.read_text())
+                prev_count = state.get("test_count")
+                # Update with current count
+                state["test_count"] = current_count
+                organism_state.write_text(json.dumps(state, indent=2))
+            except:
+                pass
+
+        if prev_count is not None and current_count < prev_count:
+            diff = prev_count - current_count
+            checks.append(("tests", "⚠", f"{current_count} (-{diff} regression)", "test count dropped - check for deleted tests"))
+        elif current_count > 0:
+            if prev_count is not None:
+                diff = current_count - prev_count
+                if diff > 0:
+                    checks.append(("tests", "✓", f"{current_count} (+{diff})", None))
+                else:
+                    checks.append(("tests", "✓", f"{current_count} tests", None))
+            else:
+                checks.append(("tests", "✓", f"{current_count} tests", None))
+        else:
+            checks.append(("tests", "✗", "no tests found", "add test_*.py files"))
+    except Exception as e:
+        checks.append(("tests", "✗", f"count failed: {e}", None))
+
     # Display results
     passed = sum(1 for _, status, _, _ in checks if status == "✓")
     failed = len(checks) - passed
