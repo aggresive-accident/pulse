@@ -17,6 +17,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# Singleton protection
+sys.path.insert(0, str(Path.home() / "workspace" / "organism"))
+try:
+    from core.singleton import Singleton
+    HAS_SINGLETON = True
+except ImportError:
+    HAS_SINGLETON = False
+
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 CHAIN_STATE = HOME / ".infinite-chain" / "state.json"
@@ -90,11 +98,21 @@ def generate_heartbeat_message() -> str:
 
 def run_heartbeat(interval: float = 60.0, count: int = -1, relay: bool = False, verbose: bool = True):
     """run continuous heartbeat"""
+    # Singleton protection - only one heartbeat can run
+    guard = None
+    if HAS_SINGLETON and count < 0:  # Only for continuous mode
+        guard = Singleton("heartbeat")
+        if not guard.acquire():
+            print("heartbeat: already running (use 'singleton check heartbeat' to verify)")
+            return
+
     if verbose:
         print(f"heartbeat started")
         print(f"  interval: {interval} seconds")
         print(f"  relay: {'yes' if relay else 'no'}")
         print(f"  count: {'infinite' if count < 0 else count}")
+        if guard:
+            print(f"  singleton: protected")
         print()
         print("press Ctrl+C to stop")
         print()
@@ -128,6 +146,9 @@ def run_heartbeat(interval: float = 60.0, count: int = -1, relay: bool = False, 
     except KeyboardInterrupt:
         print()
         print(f"heartbeat stopped after {beat_num} beats")
+    finally:
+        if guard:
+            guard.release()
 
 
 def show_log(last_n: int = 10):
