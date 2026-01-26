@@ -14,6 +14,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# Singleton protection
+sys.path.insert(0, str(Path.home() / "workspace" / "organism"))
+try:
+    from core.singleton import Singleton
+    HAS_SINGLETON = True
+except ImportError:
+    HAS_SINGLETON = False
+
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 METRICS_FILE = HOME / ".metrics-history.json"
@@ -413,7 +421,17 @@ def print_trend():
 
 def watch_metrics(interval: int = 30):
     """watch metrics continuously, highlight changes"""
+    # Singleton protection
+    guard = None
+    if HAS_SINGLETON:
+        guard = Singleton("metrics-watch")
+        if not guard.acquire():
+            print("metrics --watch: already running")
+            return
+
     print("watching metrics (ctrl-c to stop)...")
+    if guard:
+        print("singleton: protected")
     print()
 
     prev_totals = None
@@ -460,6 +478,9 @@ def watch_metrics(interval: int = 30):
     except KeyboardInterrupt:
         print()
         print("stopped watching")
+    finally:
+        if guard:
+            guard.release()
 
 
 def collect_file_sizes() -> dict:

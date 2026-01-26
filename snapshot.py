@@ -15,8 +15,17 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
+
+# Singleton protection
+sys.path.insert(0, str(Path.home() / "workspace" / "organism"))
+try:
+    from core.singleton import Singleton
+    HAS_SINGLETON = True
+except ImportError:
+    HAS_SINGLETON = False
 
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
@@ -578,11 +587,19 @@ def export_markdown(snapshot: dict, filepath: Path = None) -> str:
 
 def watch_files(interval: int = 5):
     """live watch for file changes"""
-    import time
+    # Singleton protection
+    guard = None
+    if HAS_SINGLETON:
+        guard = Singleton("snapshot-watch")
+        if not guard.acquire():
+            print("snapshot --watch: already running")
+            return
 
     print("=" * 60)
     print(" LIVE FILE WATCH")
     print(f" interval: {interval}s")
+    if guard:
+        print(" singleton: protected")
     print(" press Ctrl+C to stop")
     print("=" * 60)
     print()
@@ -683,6 +700,9 @@ def watch_files(interval: int = 5):
         print()
         print("  watch ended")
         print(f"  final state: {len(state)} files")
+    finally:
+        if guard:
+            guard.release()
 
 
 def print_snapshot(snapshot: dict):

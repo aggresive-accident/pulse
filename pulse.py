@@ -10,6 +10,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# Singleton protection
+sys.path.insert(0, str(Path.home() / "workspace" / "organism"))
+try:
+    from core.singleton import Singleton
+    HAS_SINGLETON = True
+except ImportError:
+    HAS_SINGLETON = False
+
 HOME = Path.home()
 HISTORY_FILE = HOME / ".pulse-history.json"
 WORKSPACE = HOME / "workspace"
@@ -581,6 +589,14 @@ def pulse_narrative() -> None:
 
 def pulse_watch(interval: int = 5) -> None:
     """Continuously monitor the environment."""
+    # Singleton protection
+    guard = None
+    if HAS_SINGLETON:
+        guard = Singleton("pulse-watch")
+        if not guard.acquire():
+            print("pulse --watch: already running")
+            return
+
     iteration = 0
 
     try:
@@ -592,6 +608,8 @@ def pulse_watch(interval: int = 5) -> None:
 
             print(f"pulse --watch (iteration {iteration}, every {interval}s)")
             print(f"time: {datetime.now().strftime('%H:%M:%S')}")
+            if guard:
+                print("singleton: protected")
             print("press Ctrl+C to stop")
             print("=" * 50)
 
@@ -639,6 +657,9 @@ def pulse_watch(interval: int = 5) -> None:
 
     except KeyboardInterrupt:
         print("\n\npulse --watch stopped")
+    finally:
+        if guard:
+            guard.release()
 
 
 def pulse_interactive() -> None:

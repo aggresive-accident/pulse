@@ -16,6 +16,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+# Singleton protection
+sys.path.insert(0, str(Path.home() / "workspace" / "organism"))
+try:
+    from core.singleton import Singleton
+    HAS_SINGLETON = True
+except ImportError:
+    HAS_SINGLETON = False
+
 HOME = Path.home()
 WORKSPACE = HOME / "workspace"
 
@@ -200,15 +208,27 @@ def print_comparison(proj1_name: str, proj2_name: str):
 
 def watch_comparison(proj1_name: str, proj2_name: str, interval: int = 5):
     """continuously watch and compare two projects"""
+    # Singleton protection
+    guard = None
+    if HAS_SINGLETON:
+        guard = Singleton("compare-watch")
+        if not guard.acquire():
+            print("compare --watch: already running")
+            return
+
     proj1_path = WORKSPACE / proj1_name
     proj2_path = WORKSPACE / proj2_name
 
     if not proj1_path.exists():
         print(f"project not found: {proj1_name}")
+        if guard:
+            guard.release()
         return
 
     if not proj2_path.exists():
         print(f"project not found: {proj2_name}")
+        if guard:
+            guard.release()
         return
 
     print("\033[?25l", end="")  # hide cursor
@@ -288,6 +308,8 @@ def watch_comparison(proj1_name: str, proj2_name: str, interval: int = 5):
     finally:
         print("\033[?25h", end="")  # show cursor
         print("\n\nwatch ended")
+        if guard:
+            guard.release()
 
 
 def print_graph(proj1_name: str, proj2_name: str):
